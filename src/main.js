@@ -1,5 +1,6 @@
+import { Vector3 } from 'three';
 import { Game } from './game.js';
-import { World } from './scene.js';
+import { World, toWorld, yawFor } from './scene.js';
 import { Snake3D } from './snake3d.js';
 import { Orbs3D } from './orbs3d.js';
 import { Minimap } from './minimap.js';
@@ -10,7 +11,15 @@ import {
 } from './fullscreen.js';
 
 const BEST_KEY = 'shhnake.best.v1';
+const CONTROLS_KEY = 'shhnake.controls.v1';
 const RETRY_GUARD_MS = 300;
+
+// Steering modes. 'steer' (default): arrows are relative to the street view —
+// left/right turn the snake to the screen's left/right, matching the chase
+// camera and the heading-up map. 'compass': arrows are fixed map directions
+// (up = north), with a north-up map, like classic Snake.
+const CLOCKWISE = ['up', 'right', 'down', 'left'];
+let controls = readControls();
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -62,6 +71,35 @@ function updateHud(force = false) {
   $('spd').textContent = game.speedLevel;
 }
 
+function readControls() {
+  try { return localStorage.getItem(CONTROLS_KEY) === 'compass' ? 'compass' : 'steer'; } catch { return 'steer'; }
+}
+
+/** Turn a pressed screen direction into a grid direction for the current mode. */
+function mapDir(dir) {
+  if (!dir || controls === 'compass') return dir;
+  const heading = game.queue.length ? game.queue[game.queue.length - 1] : game.dir;
+  return CLOCKWISE[(CLOCKWISE.indexOf(heading) + CLOCKWISE.indexOf(dir)) % 4];
+}
+
+function applyControls() {
+  root.classList.toggle('compass', controls === 'compass');
+  $('btn-ctrl').setAttribute('aria-label', controls === 'compass' ? 'Controls: compass' : 'Controls: steer');
+  $('ctrl-label').textContent = controls === 'compass' ? 'COMPASS' : 'STEER';
+  $('keys-hint').textContent = controls === 'compass'
+    ? 'Arrows / WASD = map directions · C steer mode · P pause · R restart · M mute'
+    : '← → turn left / right · C compass mode · P pause · R restart · M mute';
+}
+
+function toggleControls() {
+  controls = controls === 'steer' ? 'compass' : 'steer';
+  try { localStorage.setItem(CONTROLS_KEY, controls); } catch {}
+  applyControls();
+  toast(controls === 'compass'
+    ? 'Compass controls: arrows = map directions (north up)'
+    : 'Steer controls: ← → turn relative to the view', 2200);
+}
+
 function readBest() {
   try { return parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch { return 0; }
 }
@@ -73,7 +111,7 @@ function writeBest(v) {
 function startRun(dir) {
   game.reset();
   snake3d.reset(game.dir);
-  if (dir) game.turn(dir);
+  if (dir) game.turn(mapDir(dir));
   setState('playing');
   sfx.start();
   updateHud(true);
@@ -105,10 +143,10 @@ function onDir(dir) {
       break;
     case 'paused':
       setState('playing');
-      if (dir) game.turn(dir);
+      if (dir) game.turn(mapDir(dir));
       break;
     case 'playing':
-      if (dir) game.turn(dir);
+      if (dir) game.turn(mapDir(dir));
       break;
   }
 }
@@ -150,6 +188,7 @@ bindKeyboard({
   onPause: () => { sfx.unlock(); if (state === 'playing' || state === 'paused') pause(); },
   onRestart: restart,
   onMute: toggleMute,
+  onAny: (e) => { if (e.code === 'KeyC' && !e.repeat) toggleControls(); },
 });
 bindDpad($('dpad'), (dir) => onDir(dir));
 
@@ -162,6 +201,8 @@ $('btn-pause').addEventListener('click', () => {
   if (state === 'playing' || state === 'paused') pause();
 });
 $('btn-mute').addEventListener('click', () => { sfx.unlock(); toggleMute(); });
+$('btn-ctrl').addEventListener('click', () => { sfx.unlock(); toggleControls(); });
+applyControls();
 
 function toggleMute() {
   sfx.unlock();
@@ -200,10 +241,15 @@ if (isStandalone()) root.classList.add('standalone');
 function resize() {
   const w = app.clientWidth;
   const h = app.clientHeight;
+  // On touch portrait the bottom row (map + D-pad) covers the screen bottom:
+  // centre the street view in the space above it.
   let inset = 0;
   if (touch && h > w) {
-    const pad = $('dpad').getBoundingClientRect();
-    if (pad.height) inset = Math.max(0, (h - pad.top) * 0.9);
+    const tops = ['dpad', 'mm-panel']
+      .map((id) => $(id).getBoundingClientRect())
+      .filter((r) => r.height && r.top > h / 2)
+      .map((r) => r.top);
+    if (tops.length) inset = Math.max(0, (h - Math.min(...tops)) * 0.85);
   }
   world.resize(w, h, inset);
   minimap.resize();
@@ -211,6 +257,28 @@ function resize() {
 new ResizeObserver(resize).observe(app);
 window.addEventListener('resize', resize);
 resize();
+
+// ---------- Off-screen orb arrows ----------
+const _p = new Vector3();
+function updateIndicator(el, cell) {
+  if (!cell) { el.classList.remove('show'); return; }
+  toWorld(cell.x, cell.y, _p).setY(0.6);
+  _p.project(world.camera);
+  let { x, y } = _p;
+  const behind = _p.z > 1;
+  if (behind) { x = -x; y = -y; }
+  if (!behind && Math.abs(x) < 0.92 && Math.abs(y) < 0.9) { el.classList.remove('show'); return; }
+  const m = Math.max(Math.abs(x) / 0.86, Math.abs(y) / 0.8, 1e-3);
+  x /= m;
+  y /= m;
+  const w = app.clientWidth;
+  const h = app.clientHeight;
+  const px = (x * 0.5 + 0.5) * w;
+  const py = (0.5 - y * 0.5) * h;
+  const ang = Math.atan2(-y, x);
+  el.style.transform = `translate(${px}px, ${py}px) translate(-50%, -50%) rotate(${ang}rad)`;
+  el.classList.add('show');
+}
 
 // ---------- Loop ----------
 let last = performance.now();
@@ -227,10 +295,14 @@ function frame(now) {
   world.tick(time);
   snake3d.update(game, time, dt);
   orbs3d.update(game, time, dt);
-  world.updateCamera(snake3d.headWorld, dt, first);
+  world.follow(snake3d.headWorld, game.dir, dt, { snap: first, mode: state === 'title' ? 'title' : 'play' });
   first = false;
   world.render();
-  minimap.draw(game, time);
+  // Heading-up map in steer mode (turns with the camera), north-up in compass mode.
+  const mapYaw = state === 'title' ? yawFor(game.dir) : world.camYaw;
+  minimap.draw(game, time, controls === 'steer' ? mapYaw - Math.PI : 0);
+  updateIndicator($('ind-energy'), state === 'playing' ? game.orb : null);
+  updateIndicator($('ind-bonus'), state === 'playing' ? game.bonus : null);
   updateHud();
 
   requestAnimationFrame(frame);

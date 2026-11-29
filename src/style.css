@@ -13,7 +13,7 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
-  --mm: clamp(112px, 24vmin, 196px);
+  --mm: clamp(170px, 34vmin, 300px);
   --pad: 52px;
   color-scheme: dark;
 }
@@ -254,9 +254,27 @@ button {
   pointer-events: none;
 }
 
+/* Portrait touch: full-level map bottom-left, D-pad bottom-right, the
+   street view above them. */
+@media (orientation: portrait) {
+  .touch { --pad: 48px; --mm: min(calc(100vw - var(--pad) * 3 - 16px - 46px), 230px, 30vh); }
+  .touch .minimap-panel {
+    top: auto;
+    right: auto;
+    bottom: calc(var(--sab) + 12px);
+    left: calc(var(--sal) + 8px);
+  }
+  .touch #dpad {
+    left: auto;
+    right: calc(var(--sar) + 8px);
+    bottom: calc(var(--sab) + 12px);
+    transform: none;
+  }
+}
+
 /* Landscape phones: pad bottom-right, a little smaller. */
 @media (orientation: landscape) and (max-height: 520px) {
-  :root { --pad: 46px; --mm: clamp(96px, 30vh, 150px); }
+  :root { --pad: 46px; --mm: min(36vh, 150px); }
   #dpad { left: auto; right: calc(var(--sar) + 14px); transform: none; }
   .minimap-panel .mm-legend { display: none; }
 }
@@ -388,7 +406,6 @@ button {
   .stats { gap: 7px; }
   .buttons { top: calc(var(--sat) + 100px); }
   .icon-btn { width: 38px; height: 38px; }
-  :root { --mm: 128px; }
   .mm-head small { display: none; }
   .mm-legend { font-size: 7.5px; letter-spacing: 0.03em; gap: 2px; }
   .mm-legend span { gap: 3px; }
@@ -398,3 +415,38 @@ button {
 /* Stacking: HUD buttons and D-pad stay usable over overlays. */
 .overlay { z-index: 3; }
 #hud, #dpad { z-index: 4; }
+
+/* Steering-mode pill */
+.icon-btn.pill {
+  width: auto;
+  padding: 0 11px 0 9px;
+  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.icon-btn.pill svg { fill: none; }
+.compass .icon-btn.pill { color: var(--pink); }
+
+/* Off-screen orb arrows at the screen edge */
+.orb-ind {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.orb-ind.show { opacity: 1; }
+.orb-ind svg { width: 100%; height: 100%; }
+.orb-ind.energy svg { fill: #3fb4ff; filter: drop-shadow(0 0 6px #3fb4ff); }
+.orb-ind.bonus svg { fill: #c060ff; filter: drop-shadow(0 0 6px #c060ff); }
+
+@media (max-width: 420px) {
+  .icon-btn.pill { padding: 0 8px 0 7px; font-size: 10px; letter-spacing: 0.08em; }
+}

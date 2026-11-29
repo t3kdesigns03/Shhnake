@@ -1,6 +1,12 @@
-// Corner minimap in the "Sector 7G" style: dark starfield panel, grid,
-// glowing platform edge, snake trail (cyan head -> purple tail), energy and
-// bonus orbs, and a heading arrow on the head. 2D canvas, redrawn per frame.
+// Full-level top-down map of the sector (Sector 7G style): dark starfield
+// panel, neon street grid, glowing edge, the whole snake as a cyan -> purple
+// trail with its tail tip marked, energy/bonus orbs (bonus shows a countdown
+// ring), and a look-ahead ray from the head to whatever it will hit next.
+//
+// It can turn so the current heading points up (matching the street view and
+// view-relative steering) or stay north-up (compass steering). The whole
+// level always fits: while the map turns it shrinks just enough to show the
+// corners.
 
 import { GRID, DIRS } from './game.js';
 
@@ -11,8 +17,8 @@ export class Minimap {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.stars = Array.from({ length: 40 }, () => ({
-      x: Math.random(), y: Math.random(), r: Math.random() * 0.8 + 0.2, a: Math.random() * 0.5 + 0.2,
+    this.stars = Array.from({ length: 70 }, () => ({
+      x: Math.random(), y: Math.random(), r: Math.random() * 1.1 + 0.3, a: Math.random() * 0.5 + 0.2,
     }));
     this.resize();
   }
@@ -30,133 +36,235 @@ export class Minimap {
   /**
    * @param {import('./game.js').Game} game
    * @param {number} time seconds
+   * @param {number} rotation radians to turn the map (0 = north up)
    */
-  draw(game, time) {
+  draw(game, time, rotation = 0) {
     const { ctx, size, dpr } = this;
     if (!size) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
 
-    // Panel background + stars
-    ctx.fillStyle = '#05051a';
+    // Space backdrop (doesn't turn)
+    const bg = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size * 0.75);
+    bg.addColorStop(0, '#120a35');
+    bg.addColorStop(1, '#04031a');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, size, size);
     for (const s of this.stars) {
       ctx.fillStyle = `rgba(200,210,255,${s.a})`;
       ctx.fillRect(s.x * size, s.y * size, s.r, s.r);
     }
 
-    const pad = size * 0.07;
-    const cell = (size - pad * 2) / GRID;
-    const ox = pad;
-    const oy = pad;
-    const cx = (x) => ox + (x + 0.5) * cell;
-    const cy = (y) => oy + (y + 0.5) * cell;
+    // Fit the board for the current rotation.
+    const c = Math.abs(Math.cos(rotation));
+    const s = Math.abs(Math.sin(rotation));
+    const board = (size * 0.9) / (c + s);
+    const cell = board / GRID;
+    ctx.save();
+    ctx.translate(size / 2, size / 2);
+    ctx.rotate(rotation);
+    ctx.translate(-board / 2, -board / 2);
+    const cx = (x) => (x + 0.5) * cell;
+    const cy = (y) => (y + 0.5) * cell;
 
-    // Deck + grid
-    ctx.fillStyle = 'rgba(30,26,80,0.55)';
-    ctx.fillRect(ox, oy, cell * GRID, cell * GRID);
-    ctx.strokeStyle = 'rgba(110,120,220,0.16)';
-    ctx.lineWidth = 1 / dpr;
+    // Streets
+    ctx.fillStyle = 'rgba(22,16,62,0.92)';
+    ctx.fillRect(0, 0, board, board);
+    ctx.lineWidth = Math.max(0.5, cell * 0.06);
+    ctx.strokeStyle = 'rgba(90,200,255,0.22)';
     ctx.beginPath();
     for (let i = 1; i < GRID; i++) {
-      ctx.moveTo(ox + i * cell, oy);
-      ctx.lineTo(ox + i * cell, oy + GRID * cell);
-      ctx.moveTo(ox, oy + i * cell);
-      ctx.lineTo(ox + GRID * cell, oy + i * cell);
+      if (i % 5 === 0) continue;
+      ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, board);
+      ctx.moveTo(0, i * cell); ctx.lineTo(board, i * cell);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,100,220,0.4)';
+    ctx.lineWidth = Math.max(0.8, cell * 0.09);
+    ctx.beginPath();
+    for (let i = 5; i < GRID; i += 5) {
+      ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, board);
+      ctx.moveTo(0, i * cell); ctx.lineTo(board, i * cell);
     }
     ctx.stroke();
 
-    // Glowing platform edge
+    // Glowing edge
     ctx.save();
-    ctx.shadowColor = 'rgba(150,90,255,0.9)';
-    ctx.shadowBlur = 8;
-    ctx.strokeStyle = 'rgba(170,120,255,0.95)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(ox, oy, cell * GRID, cell * GRID);
+    ctx.shadowColor = 'rgba(255,90,220,0.95)';
+    ctx.shadowBlur = 10;
+    ctx.strokeStyle = '#ff7ae0';
+    ctx.lineWidth = Math.max(1.5, cell * 0.16);
+    ctx.strokeRect(0, 0, board, board);
     ctx.restore();
+
+    const pts = interpolated(game);
+    const head = pts[0];
+    const heading = game.queue.length ? game.queue[game.queue.length - 1] : game.dir;
+
+    // Look-ahead ray: from the head along the heading to the first wall/body.
+    if (game.alive) this.drawRay(game, heading, cell, cx, cy, time);
 
     // Orbs
     const pulse = 0.5 + 0.5 * Math.sin(time * 5);
     if (game.orb) drawOrb(ctx, cx(game.orb.x), cy(game.orb.y), cell, '#3fb4ff', pulse);
     if (game.bonus) {
-      const left = game.bonus.expiresAt - game.elapsed;
-      const blink = left < 3 ? (Math.sin(time * 18) > 0 ? 1 : 0.25) : 1;
+      const left = Math.max(0, game.bonus.expiresAt - game.elapsed);
+      const blink = left < 3 ? (Math.sin(time * 18) > 0 ? 1 : 0.3) : 1;
       ctx.globalAlpha = blink;
-      drawOrb(ctx, cx(game.bonus.x), cy(game.bonus.y), cell * 1.2, '#c060ff', pulse);
+      const bx = cx(game.bonus.x);
+      const by = cy(game.bonus.y);
+      drawOrb(ctx, bx, by, cell * 1.15, '#c060ff', pulse);
+      // countdown ring
+      ctx.strokeStyle = 'rgba(255,220,255,0.9)';
+      ctx.lineWidth = Math.max(1, cell * 0.12);
+      ctx.beginPath();
+      ctx.arc(bx, by, cell * 1.0, -Math.PI / 2, -Math.PI / 2 + (left / 10) * Math.PI * 2);
+      ctx.stroke();
       ctx.globalAlpha = 1;
     }
 
-    // Snake trail: interpolated so it glides like the 3D view.
-    const pts = interpolated(game);
+    // Snake trail (tail first so the head sits on top).
     const n = pts.length;
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.shadowBlur = 6;
+    ctx.shadowBlur = 7;
     for (let i = n - 1; i > 0; i--) {
       const t = i / Math.max(1, n - 1);
-      const c = mix(CYAN, PURPLE, t);
-      ctx.strokeStyle = `rgb(${c})`;
-      ctx.shadowColor = `rgba(${c},0.9)`;
-      ctx.lineWidth = cell * (0.62 - 0.22 * t);
+      const col = mix(CYAN, PURPLE, t);
+      ctx.strokeStyle = `rgb(${col})`;
+      ctx.shadowColor = `rgba(${col},0.9)`;
+      ctx.lineWidth = cell * (0.64 - 0.14 * t);
       ctx.beginPath();
       ctx.moveTo(cx(pts[i].x), cy(pts[i].y));
       ctx.lineTo(cx(pts[i - 1].x), cy(pts[i - 1].y));
       ctx.stroke();
     }
     ctx.restore();
+    // Dotted spine like the Sector 7G trail
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    for (let i = 1; i < n; i++) {
+      ctx.beginPath();
+      ctx.arc(cx(pts[i].x), cy(pts[i].y), Math.max(0.7, cell * 0.08), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Tail tip marker
+    if (n > 1) {
+      const tip = pts[n - 1];
+      ctx.strokeStyle = '#e0a8ff';
+      ctx.lineWidth = Math.max(1, cell * 0.1);
+      ctx.beginPath();
+      ctx.arc(cx(tip.x), cy(tip.y), cell * 0.42, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
-    // Head + heading arrow
-    const h = pts[0];
-    const hx = cx(h.x);
-    const hy = cy(h.y);
+    // Head: glowing disc with eyes + heading chevron
+    const hx = cx(head.x);
+    const hy = cy(head.y);
     const d = DIRS[game.dir];
-    ctx.save();
-    ctx.shadowColor = 'rgba(80,255,200,0.9)';
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = game.alive ? '#7dffd8' : '#ff5a7a';
-    ctx.beginPath();
-    ctx.arc(hx, hy, cell * 0.55, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
+    const ang = Math.atan2(d.y, d.x);
     ctx.save();
     ctx.translate(hx, hy);
-    ctx.rotate(Math.atan2(d.y, d.x));
+    ctx.shadowColor = game.alive ? 'rgba(90,255,220,0.95)' : 'rgba(255,60,110,0.95)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = game.alive ? '#7dffd8' : '#ff5a7a';
+    ctx.beginPath();
+    ctx.arc(0, 0, cell * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.rotate(ang);
+    ctx.fillStyle = '#ffffff';
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cell * 0.18, sgn * cell * 0.24, cell * 0.17, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#2a0f55';
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(cell * 0.24, sgn * cell * 0.24, cell * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#eafffa';
     ctx.strokeStyle = 'rgba(0,30,40,0.9)';
     ctx.lineWidth = 1;
-    const a = cell * 1.25;
     ctx.beginPath();
-    ctx.moveTo(a + cell * 0.6, 0);
-    ctx.lineTo(cell * 0.55, -cell * 0.6);
-    ctx.lineTo(cell * 0.55, cell * 0.6);
+    ctx.moveTo(cell * 1.45, 0);
+    ctx.lineTo(cell * 0.85, -cell * 0.45);
+    ctx.lineTo(cell * 0.85, cell * 0.45);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
 
-    // North marker
-    ctx.fillStyle = 'rgba(160,170,255,0.75)';
-    ctx.font = `600 ${Math.max(8, Math.round(size * 0.055))}px system-ui, sans-serif`;
+    // North marker sits just outside the north edge and turns with the map.
+    ctx.save();
+    ctx.translate(board / 2, -cell * 0.9);
+    ctx.rotate(-rotation);
+    ctx.fillStyle = 'rgba(170,180,255,0.9)';
+    ctx.font = `700 ${Math.max(8, Math.round(cell * 1.1))}px system-ui, sans-serif`;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText('N', size / 2, 1);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', 0, 0);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  drawRay(game, heading, cell, cx, cy, time) {
+    const { ctx } = this;
+    const d = DIRS[heading];
+    const body = new Set(game.snake.slice(1, -1).map((p) => p.x * 100 + p.y));
+    let x = game.head.x;
+    let y = game.head.y;
+    let steps = 0;
+    let hit = 'wall';
+    for (;;) {
+      const nx = x + d.x;
+      const ny = y + d.y;
+      if (nx < 0 || ny < 0 || nx >= GRID || ny >= GRID) break;
+      if (body.has(nx * 100 + ny)) { hit = 'body'; x = nx; y = ny; steps++; break; }
+      x = nx;
+      y = ny;
+      steps++;
+    }
+    const near = steps <= 3;
+    const ex = hit === 'body' ? cx(x) - d.x * cell * 0.5 : cx(x) + d.x * cell * 0.5;
+    const ey = hit === 'body' ? cy(y) - d.y * cell * 0.5 : cy(y) + d.y * cell * 0.5;
+    ctx.save();
+    ctx.setLineDash([cell * 0.35, cell * 0.3]);
+    ctx.lineDashOffset = -time * cell * 3;
+    ctx.strokeStyle = near ? 'rgba(255,90,120,0.9)' : 'rgba(150,255,230,0.45)';
+    ctx.lineWidth = Math.max(1, cell * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(cx(game.head.x), cy(game.head.y));
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // X marks the impact point
+    const r = cell * 0.3;
+    ctx.strokeStyle = near ? '#ff5a7a' : 'rgba(255,140,170,0.75)';
+    ctx.lineWidth = Math.max(1.2, cell * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(ex - r, ey - r); ctx.lineTo(ex + r, ey + r);
+    ctx.moveTo(ex + r, ey - r); ctx.lineTo(ex - r, ey + r);
+    ctx.stroke();
+    ctx.restore();
   }
 }
 
 function drawOrb(ctx, x, y, cell, color, pulse) {
   ctx.save();
   ctx.shadowColor = color;
-  ctx.shadowBlur = 8;
+  ctx.shadowBlur = 10;
   ctx.strokeStyle = color;
-  ctx.lineWidth = Math.max(1, cell * 0.18);
+  ctx.lineWidth = Math.max(1.2, cell * 0.2);
   ctx.beginPath();
-  ctx.arc(x, y, cell * (0.55 + 0.15 * pulse), 0, Math.PI * 2);
+  ctx.arc(x, y, cell * (0.6 + 0.15 * pulse), 0, Math.PI * 2);
   ctx.stroke();
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(x, y, cell * 0.2, 0, Math.PI * 2);
+  ctx.arc(x, y, cell * 0.24, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }

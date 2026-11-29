@@ -4,7 +4,7 @@
 // trail on the deck underneath.
 
 import * as THREE from 'three';
-import { toWorld, makeGlowTexture } from './scene.js';
+import { toWorld, makeGlowTexture, yawFor } from './scene.js';
 import { GRID } from './game.js';
 
 const MAX = GRID * GRID + 4;
@@ -166,7 +166,7 @@ export class Snake3D {
       this._s.setScalar(taper);
       this._m.compose(this._v, this._q, this._s);
       this.dashes.setMatrixAt(bi, this._m);
-      this._c.copy(i % 2 ? PINK : CYAN).multiplyScalar(0.9);
+      this._c.copy(i % 2 ? PINK : CYAN).multiplyScalar(0.6);
       this.dashes.setColorAt(bi, this._c);
 
       bi++;
@@ -204,7 +204,7 @@ export class Snake3D {
     this.head.position.set(h.x, HEAD_Y + bob, h.z);
     this.head.rotation.set(0, this.yaw, 0);
     const pop = 1 + Math.sin(this.pop * Math.PI) * 0.18;
-    const HS = 1.18;
+    const HS = 1.4; // big head: it's the star of the street view
     this.head.scale.set(HS * pop, HS / Math.sqrt(pop), HS * pop);
     this.headWorld.copy(h);
 
@@ -216,11 +216,6 @@ export class Snake3D {
     const blink = (time % 3.7) < 0.12 ? 0.15 : 1;
     for (const eye of this.head.userData.eyes) eye.scale.y = blink;
   }
-}
-
-function yawFor(dir) {
-  // Local +Z is forward. Grid up = world -Z.
-  return { right: Math.PI / 2, left: -Math.PI / 2, down: 0, up: Math.PI }[dir] ?? 0;
 }
 
 function buildHead() {
@@ -262,8 +257,8 @@ function buildHead() {
   mesh(line, neonC, [-0.33, 0.24, -0.12], [1, 1, 1], [0.3, -0.35, 0.5]);
   mesh(new THREE.TorusGeometry(0.42, 0.035, 4, 6), neonP, [0, 0, -0.36], [1, 0.85, 1]);
 
-  // Big eyes: sclera, purple iris, pupil, cyan glint. Angled up/out so they
-  // read from the overhead camera.
+  // Big eyes: sclera, purple iris, pupil, cyan glint. They bulge out of the
+  // sides and look outward/forward so they read from the chase camera.
   const eyes = [];
   const sclera = new THREE.MeshStandardMaterial({ color: '#fff6fb', roughness: 0.2 });
   const iris = new THREE.MeshStandardMaterial({ color: '#8a4dff', emissive: '#3a12a0', emissiveIntensity: 0.6, roughness: 0.15 });
@@ -271,18 +266,18 @@ function buildHead() {
   const glint = new THREE.MeshBasicMaterial({ color: '#c8ffff', toneMapped: false });
   for (const side of [1, -1]) {
     const eye = new THREE.Group();
-    eye.position.set(0.23 * side, 0.27, 0.2);
-    eye.lookAt(new THREE.Vector3(0.23 * side + 0.4 * side, 0.27 + 1.0, 0.2 + 0.6));
+    eye.position.set(0.3 * side, 0.24, 0.16);
+    eye.lookAt(new THREE.Vector3(0.3 * side + 0.75 * side, 0.24 + 1.0, 0.16 + 0.15));
     const add = (geo, mat, z, s = [1, 1, 1], x = 0, y = 0) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
       m.scale.set(...s);
       eye.add(m);
     };
-    add(new THREE.SphereGeometry(0.2, 14, 10), sclera, 0);
-    add(new THREE.SphereGeometry(0.15, 16, 10), iris, 0.145, [1, 1, 0.45]);
-    add(new THREE.SphereGeometry(0.085, 12, 8), pupil, 0.19, [1, 1, 0.45]);
-    add(new THREE.SphereGeometry(0.034, 8, 6), glint, 0.225, [1, 1, 0.6], 0.045 * side, 0.05);
+    add(new THREE.SphereGeometry(0.22, 16, 12), sclera, 0);
+    add(new THREE.SphereGeometry(0.17, 16, 10), iris, 0.16, [1, 1, 0.45]);
+    add(new THREE.SphereGeometry(0.095, 12, 8), pupil, 0.21, [1, 1, 0.45]);
+    add(new THREE.SphereGeometry(0.038, 8, 6), glint, 0.245, [1, 1, 0.6], 0.05 * side, 0.055);
     const wrap = new THREE.Group();
     wrap.add(eye);
     g.add(wrap);

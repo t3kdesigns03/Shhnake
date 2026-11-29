@@ -5,6 +5,22 @@
 import * as THREE from 'three';
 import { toWorld, makeGlowTexture } from './scene.js';
 
+const BEAM_TEX = (() => {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.7, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,0.9)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 4, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
+
 function makeOrb(color, coreColor, radius) {
   const g = new THREE.Group();
   const core = new THREE.Mesh(
@@ -27,10 +43,17 @@ function makeOrb(color, coreColor, radius) {
   });
   const ring = new THREE.Mesh(ringGeo, ringMat);
   const ring2 = new THREE.Mesh(ringGeo, ringMat.clone());
+  // Tall light beacon so the pickup is visible down the street.
+  const beamGeo = new THREE.CylinderGeometry(radius * 0.12, radius * 0.6, 8, 12, 1, true);
+  beamGeo.translate(0, 4, 0);
+  const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({
+    map: BEAM_TEX, color, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, toneMapped: false,
+  }));
   const float = new THREE.Group();
   float.add(core, shell, halo);
-  g.add(float, ring, ring2);
-  g.userData = { float, core, shell, ring, ring2, halo };
+  g.add(float, ring, ring2, beam);
+  g.userData = { float, core, shell, ring, ring2, halo, beam };
   g.visible = false;
   return g;
 }
@@ -79,6 +102,7 @@ export class Orbs3D {
     u.shell.rotation.y = -time * 0.9;
     u.shell.rotation.x = time * 0.6;
     u.halo.material.opacity = 0.85 * blink;
+    u.beam.material.opacity = (0.32 + Math.sin(time * 4 * speed) * 0.08) * blink * born;
     u.core.visible = blink > 0.5;
     for (const [r, off] of [[u.ring, 0], [u.ring2, 0.5]]) {
       const p = (time * 0.7 * speed + off) % 1;
