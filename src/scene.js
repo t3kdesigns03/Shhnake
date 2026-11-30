@@ -14,7 +14,9 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GRID } from './game.js';
-import { SPACE_PALETTE, ENV_MODULES } from './env/index.js';
+import { SPACE_PALETTE, ENV_LOADERS } from './env/index.js';
+import { EnvLoader } from './env/loader.js';
+import { renderQuality } from './quality.js';
 
 // Half the current sector's size. A live binding: World.setLevel() changes
 // it, and toWorld() (used by the snake and orbs) always reads the current one.
@@ -37,9 +39,17 @@ export const CAM = {
 const GROW_LENGTH = 40; // length at which the extra pull-back is fully applied
 
 export class World {
-  constructor(canvas) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {{ touch?: boolean }} [opts] touch devices get the render-cost caps (see quality.js)
+   */
+  constructor(canvas, { touch = false } = {}) {
+    this.touch = touch;
+    this.forcedPixelRatio = null; // dev: the link-preview render pins this to 1
+    // No MSAA on the canvas: every frame is drawn into the composer's render
+    // targets (which have none), so canvas antialiasing only cost memory.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(renderQuality({ dpr: window.devicePixelRatio, touch, width: 1, height: 1 }).pixelRatio);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
 
@@ -51,6 +61,8 @@ export class World {
     this.camYaw = Math.PI / 2;
     this.camPos = new THREE.Vector3();
     this.camLook = new THREE.Vector3();
+    this._wantPos = new THREE.Vector3(); // follow() scratch: no per-frame allocations
+    this._wantLook = new THREE.Vector3();
     this.shake = 0;
     this.bottomInset = 0;
     this.portrait = false;
@@ -71,34 +83,47 @@ export class World {
     this.scene.add(this.spaceGroup);
     this.buildUnderworld();
     this.buildDecor();
-    this.envs = { space: { group: this.spaceGroup, palette: SPACE_PALETTE, update: null } };
+    // Deep space stays resident (it's the boot world behind the title). The
+    // other worlds are containers loaded on entry and unloaded on exit.
+    this.spaceEnv = { id: 'space', group: this.spaceGroup, palette: SPACE_PALETTE, update: null };
+    this.envLoader = new EnvLoader({
+      loaders: ENV_LOADERS,
+      maxHalf: 15,
+      dispose: (group) => { this.scene.remove(group); disposeObject(group); },
+      onChange: (env) => this.showEnv(env),
+    });
     this.envId = 'space';
     this.setLevel({ grid: GRID, rocks: [] });
-    this.setEnvironment('space');
+    this.showEnv(null);
   }
 
   /**
-   * Switch the background world. Environments are built on first use and
-   * kept. A broken environment never takes the game down: if it fails to
-   * build, the deep-space backdrop is used instead.
+   * Request a background world. Lazy worlds load (and the previous one
+   * unloads) here; until the new one is built the deep-space backdrop
+   * shows. A world that fails to load never takes the game down. Returns a
+   * promise that settles once the world is showing.
    */
   setEnvironment(id) {
-    if (!this.envs[id] && ENV_MODULES[id]) {
-      try {
-        const mod = ENV_MODULES[id];
-        const built = mod.build({ maxHalf: 15 });
-        this.scene.add(built.group);
-        this.envs[id] = { group: built.group, palette: mod.palette, update: built.update };
-      } catch (err) {
-        console.error(`[shhnake] environment "${id}" failed to build; using deep space`, err);
-        this.envs[id] = this.envs.space;
-      }
-    }
-    const env = this.envs[id] || this.envs.space;
-    for (const e of Object.values(this.envs)) e.group.visible = e === env;
-    this.env = env;
     this.envId = id;
-    this.applyPalette(env.palette);
+    return this.envLoader.request(id);
+  }
+
+  /** True once `id` is built and showing (or fell back to deep space). */
+  isEnvReady(id) {
+    return this.envLoader.isReady(id);
+  }
+
+  /** The world actually in memory right now (for the ?perf=1 readout). */
+  get residentWorld() {
+    const c = this.envLoader.current;
+    return c ? `${c.id}${c.status === 'ready' ? '' : ` (${c.status})`}` : 'space';
+  }
+
+  showEnv(env) {
+    if (env) this.scene.add(env.group);
+    this.spaceGroup.visible = !env;
+    this.env = env || this.spaceEnv;
+    this.applyPalette(this.env.palette);
   }
 
   applyPalette(p) {
@@ -554,10 +579,20 @@ export class World {
     this.width = width;
     this.height = height;
     this.bottomInset = bottomInset;
+    const q = renderQuality({ dpr: window.devicePixelRatio, touch: this.touch, width, height });
+    const pr = this.forcedPixelRatio ?? q.pixelRatio;
+    if (pr !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(pr);
+    // The composer keeps its own copy of the pixel ratio.
+    if (pr !== this.composer._pixelRatio) this.composer.setPixelRatio(pr);
     this.renderer.setSize(width, height, false);
     this.composer.setSize(width, height);
-    const pr = this.renderer.getPixelRatio();
-    this.bloom.resolution.set((width * pr) / 2, (height * pr) / 2);
+    // UnrealBloomPass works at half the size it's given: hand it twice the
+    // capped working size.
+    const bloom = this.forcedPixelRatio
+      ? { width: Math.round((width * pr) / 2), height: Math.round((height * pr) / 2) }
+      : q.bloom;
+    this.bloom.setSize(bloom.width * 2, bloom.height * 2);
+    this.quality = { pixelRatio: pr, bloom };
     this.camera.aspect = width / (height + bottomInset);
     // Shift the projection centre up so the action sits above the bottom controls.
     if (bottomInset > 0) this.camera.setViewOffset(width, height + bottomInset, 0, bottomInset, width, height);
@@ -583,8 +618,8 @@ export class World {
     const g = cfg.grow ? Math.min(1, Math.max(0, (length - 3) / (GROW_LENGTH - 3))) : 0;
     const back = cfg.back + (cfg.grow ? cfg.grow.back * g : 0);
     const height = cfg.height + (cfg.grow ? cfg.grow.height * g : 0);
-    const wantPos = new THREE.Vector3(head.x - fx * back, height, head.z - fz * back);
-    const wantLook = new THREE.Vector3(head.x + fx * cfg.ahead, cfg.lookY, head.z + fz * cfg.ahead);
+    const wantPos = this._wantPos.set(head.x - fx * back, height, head.z - fz * back);
+    const wantLook = this._wantLook.set(head.x + fx * cfg.ahead, cfg.lookY, head.z + fz * cfg.ahead);
     const k = snap ? 1 : 1 - Math.exp(-dt * 12);
     this.camPos.lerp(wantPos, k);
     this.camLook.lerp(wantLook, k);
@@ -610,7 +645,6 @@ export class World {
     const dt = Math.min(0.1, Math.max(0, time - (this.lastTick ?? time)));
     this.lastTick = time;
     this.env?.update?.(time, dt, this.camera);
-    for (const fn of this.boardAnimated) fn(time);
   }
 
   render() {
@@ -628,6 +662,22 @@ export class World {
 }
 
 // ---------- helpers ----------
+
+/** Free everything a group holds on the GPU: geometries, materials, textures. */
+export function disposeObject(root) {
+  const mats = new Set();
+  root.traverse((o) => {
+    o.geometry?.dispose();
+    if (o.isInstancedMesh) o.dispose();
+    if (Array.isArray(o.material)) o.material.forEach((m) => mats.add(m));
+    else if (o.material) mats.add(o.material);
+  });
+  for (const m of mats) {
+    for (const v of Object.values(m)) if (v?.isTexture) v.dispose();
+    for (const u of Object.values(m.uniforms || {})) if (u?.value?.isTexture) u.value.dispose();
+    m.dispose();
+  }
+}
 
 export function makeGlowTexture(size = 64, inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255,0.35)') {
   const c = document.createElement('canvas');

@@ -33,7 +33,7 @@ initViewportVars();
 const progress = new Progress();
 let level = defaultLevel();
 const game = new Game({ level });
-const world = new World($('scene'));
+const world = new World($('scene'), { touch });
 world.setLevel(level);
 const snake3d = new Snake3D(world.scene);
 snake3d.reset(game.dir);
@@ -46,6 +46,7 @@ let best = progress.best(level.id);
 let endedAt = 0;
 let lastHud = '';
 let snapCam = true;
+let mapFrame = 0; // the minimap redraws on even frames
 
 function defaultLevel() {
   const unlocked = LEVELS.filter((l) => progress.isUnlocked(l.id));
@@ -239,6 +240,9 @@ function startWarp(transition) {
   wormhole ||= new Wormhole();
   wormhole.resize(app.clientWidth, app.clientHeight);
   wormhole.start(transition.to);
+  // The tunnel is the loading window: fetch and build the destination world
+  // now (the old one unloads; it isn't drawn during the warp).
+  world.setEnvironment(transition.to);
   warp = { timeline: new WarpTimeline(), transition, arrived: false };
   $('warp-name').textContent = ENVIRONMENTS[transition.to].name;
   $('warp-sub').textContent = `${transition.level.name.toUpperCase()} UNLOCKED · 5 LEVELS`;
@@ -468,6 +472,7 @@ function resize() {
   world.resize(w, h, inset);
   wormhole?.resize(w, h);
   minimap.resize();
+  mapFrame = 0; // resizing clears the map canvas: redraw it on the next frame
 }
 new ResizeObserver(resize).observe(app);
 window.addEventListener('resize', resize);
@@ -507,7 +512,9 @@ function tickFrame(now) {
   if (state === 'playing') game.update(dt);
 
   if (state === 'warp' && warp) {
-    const phase = warp.timeline.update(dt);
+    // Never reveal a half-loaded world: if the destination isn't built yet,
+    // the timeline holds in the tunnel (streaks keep flowing) until it is.
+    const phase = warp.timeline.update(dt, world.isEnvReady(warp.transition.to));
     if (phase === 'tunnel') {
       const t = warp.timeline.tunnelT;
       if (t > 0.9) $('warp').classList.add('flash');
@@ -529,8 +536,12 @@ function tickFrame(now) {
   world.render();
   // Heading-up map, always: it turns with the street-view camera (on the
   // title screen, where the camera orbits, it follows the snake's heading).
-  const mapYaw = state === 'title' ? yawFor(game.dir) : world.camYaw;
-  minimap.draw(game, time, mapYaw - Math.PI);
+  // Redrawn every other frame (~30×/s at 60 fps): plenty for a map, and
+  // half the canvas work on phones.
+  if ((mapFrame++ & 1) === 0) {
+    const mapYaw = state === 'title' ? yawFor(game.dir) : world.camYaw;
+    minimap.draw(game, time, mapYaw - Math.PI);
+  }
   updateIndicator($('ind-energy'), state === 'playing' ? game.orb : null);
   updateIndicator($('ind-bonus'), state === 'playing' ? game.bonus : null);
   updateHud();
@@ -590,6 +601,8 @@ if (import.meta.env.DEV) {
       return (performance.now() - t0) / n;
     },
     minimap,
+    /** Emulate a touch device's render caps (or undo it) without reloading. */
+    setTouch(on) { world.touch = on; resize(); return world.quality; },
   };
   // `/?og` renders the link-preview card (public/og-image.jpg).
   const og = () => import('./dev/og.js').then((m) => m.renderOgCard({ game, world, snake3d, orbs3d, levelById }));

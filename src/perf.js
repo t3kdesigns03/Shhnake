@@ -16,10 +16,11 @@ export function createPerfOverlay(world) {
   el.id = 'perf';
   el.setAttribute('aria-hidden', 'true');
   Object.assign(el.style, {
-    position: 'fixed', left: '50%', top: 'calc(env(safe-area-inset-top, 0px) + 4px)', transform: 'translateX(-50%)',
-    zIndex: 9999, pointerEvents: 'none', font: '600 11px/1.35 ui-monospace, Menlo, Consolas, monospace',
-    color: '#d8ffe0', background: 'rgba(4,3,26,0.72)', padding: '3px 8px', borderRadius: '6px',
-    whiteSpace: 'pre', textAlign: 'center',
+    position: 'fixed', right: 'calc(env(safe-area-inset-right, 0px) + 4px)',
+    top: 'calc(env(safe-area-inset-top, 0px) + 4px)',
+    zIndex: 9999, pointerEvents: 'none', font: '600 10px/1.35 ui-monospace, Menlo, Consolas, monospace',
+    color: '#d8ffe0', background: 'rgba(4,3,26,0.72)', padding: '3px 6px', borderRadius: '6px',
+    whiteSpace: 'pre', textAlign: 'right',
   });
   document.body.appendChild(el);
 
@@ -53,9 +54,10 @@ export function createPerfOverlay(world) {
       const heap = mem ? `${(mem.usedJSHeapSize / 1048576).toFixed(1)} MB` : 'n/a';
       const info = world.renderer.info.memory;
       el.textContent =
-        `FRAME ${ft.toFixed(1)} ms (${ft ? Math.round(1000 / ft) : 0} fps) · WORK ${avg(work).toFixed(2)} ms\n` +
-        `DPR ${world.renderer.getPixelRatio().toFixed(2)} · HEAP ${heap} · ` +
-        `GPU ${info.geometries} geo ${info.textures} tex · ${world.residentWorld ?? world.envId}`;
+        `FRAME ${ft.toFixed(1)} ms · ${ft ? Math.round(1000 / ft) : 0} fps\n` +
+        `WORK ${avg(work).toFixed(2)} ms · DPR ${world.renderer.getPixelRatio().toFixed(2)}\n` +
+        `HEAP ${heap} · GPU ${info.geometries}g ${info.textures}t\n` +
+        `WORLD ${world.residentWorld ?? world.envId}`;
     },
   };
 }

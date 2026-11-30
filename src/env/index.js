@@ -1,10 +1,10 @@
 // Environment registry. Each environment module exports `palette` and
 // `build({ maxHalf }) -> { group, update(time, dt, camera) }`. Adding a world
-// is: write a module, register it here, add its ladder to LEVELS.
-
-import * as antarctica from './antarctica.js';
-import * as jungle from './jungle.js';
-import * as ocean from './ocean.js';
+// is: write a module, register its loader here, add its ladder to LEVELS.
+//
+// The worlds are NOT imported here: each is a dynamic import, so Vite splits
+// it into its own chunk that is only fetched when the player enters that
+// world (see ./loader.js). Deep space is built into the World itself.
 
 /** The original deep-space look (7G / 12B / 21C). Values match v3 exactly. */
 export const SPACE_PALETTE = {
@@ -20,8 +20,8 @@ export const SPACE_PALETTE = {
   },
 };
 
-export const ENV_MODULES = {
-  antarctica,
-  jungle,
-  ocean,
+export const ENV_LOADERS = {
+  antarctica: () => import('./antarctica.js'),
+  jungle: () => import('./jungle.js'),
+  ocean: () => import('./ocean.js'),
 };
