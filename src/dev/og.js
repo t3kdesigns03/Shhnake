@@ -37,7 +37,7 @@ export function renderOgCard({ game, world, snake3d, orbs3d, levelById }) {
 
   const canvas = world.renderer.domElement;
   const prev = { w: world.width, h: world.height, inset: world.bottomInset, pr: world.renderer.getPixelRatio() };
-  world.renderer.setPixelRatio(1);
+  world.forcedPixelRatio = 1;
   world.resize(OG_W, OG_H, 0);
   world.camera.fov = 50;
   world.camera.updateProjectionMatrix();
@@ -66,7 +66,7 @@ export function renderOgCard({ game, world, snake3d, orbs3d, levelById }) {
   g.drawImage(canvas, 0, 0, OG_W, OG_H);
 
   // Restore the live view.
-  world.renderer.setPixelRatio(prev.pr);
+  world.forcedPixelRatio = null;
   world.resize(prev.w, prev.h, prev.inset);
 
   drawBranding(g);

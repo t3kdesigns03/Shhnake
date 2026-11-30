@@ -33,7 +33,7 @@ initViewportVars();
 const progress = new Progress();
 let level = defaultLevel();
 const game = new Game({ level });
-const world = new World($('scene'));
+const world = new World($('scene'), { touch });
 world.setLevel(level);
 const snake3d = new Snake3D(world.scene);
 snake3d.reset(game.dir);
@@ -46,6 +46,7 @@ let best = progress.best(level.id);
 let endedAt = 0;
 let lastHud = '';
 let snapCam = true;
+let mapFrame = 0; // the minimap redraws on even frames
 
 function defaultLevel() {
   const unlocked = LEVELS.filter((l) => progress.isUnlocked(l.id));
@@ -239,6 +240,9 @@ function startWarp(transition) {
   wormhole ||= new Wormhole();
   wormhole.resize(app.clientWidth, app.clientHeight);
   wormhole.start(transition.to);
+  // The tunnel is the loading window: fetch and build the destination world
+  // now (the old one unloads; it isn't drawn during the warp).
+  world.setEnvironment(transition.to);
   warp = { timeline: new WarpTimeline(), transition, arrived: false };
   $('warp-name').textContent = ENVIRONMENTS[transition.to].name;
   $('warp-sub').textContent = `${transition.level.name.toUpperCase()} UNLOCKED · 5 LEVELS`;
@@ -468,6 +472,7 @@ function resize() {
   world.resize(w, h, inset);
   wormhole?.resize(w, h);
   minimap.resize();
+  mapFrame = 0; // resizing clears the map canvas: redraw it on the next frame
 }
 new ResizeObserver(resize).observe(app);
 window.addEventListener('resize', resize);
@@ -507,7 +512,9 @@ function tickFrame(now) {
   if (state === 'playing') game.update(dt);
 
   if (state === 'warp' && warp) {
-    const phase = warp.timeline.update(dt);
+    // Never reveal a half-loaded world: if the destination isn't built yet,
+    // the timeline holds in the tunnel (streaks keep flowing) until it is.
+    const phase = warp.timeline.update(dt, world.isEnvReady(warp.transition.to));
     if (phase === 'tunnel') {
       const t = warp.timeline.tunnelT;
       if (t > 0.9) $('warp').classList.add('flash');
@@ -529,16 +536,32 @@ function tickFrame(now) {
   world.render();
   // Heading-up map, always: it turns with the street-view camera (on the
   // title screen, where the camera orbits, it follows the snake's heading).
-  const mapYaw = state === 'title' ? yawFor(game.dir) : world.camYaw;
-  minimap.draw(game, time, mapYaw - Math.PI);
+  // Redrawn every other frame (~30×/s at 60 fps): plenty for a map, and
+  // half the canvas work on phones.
+  if ((mapFrame++ & 1) === 0) {
+    const mapYaw = state === 'title' ? yawFor(game.dir) : world.camYaw;
+    minimap.draw(game, time, mapYaw - Math.PI);
+  }
   updateIndicator($('ind-energy'), state === 'playing' ? game.orb : null);
   updateIndicator($('ind-bonus'), state === 'playing' ? game.bonus : null);
   updateHud();
 
 }
 
+// `?perf=1`: frame-time / pixel-ratio / heap readout (off otherwise).
+let perf = null;
+if (new URLSearchParams(location.search).get('perf') === '1') {
+  import('./perf.js').then((m) => { perf = m.createPerfOverlay(world); });
+}
+
 function frame(now) {
-  tickFrame(now);
+  if (perf) {
+    const t0 = performance.now();
+    tickFrame(now);
+    perf.frame(now, performance.now() - t0);
+  } else {
+    tickFrame(now);
+  }
   requestAnimationFrame(frame);
 }
 
@@ -557,6 +580,29 @@ if (import.meta.env.DEV) {
     select: (id) => selectSector(levelById(id)),
     warpTo: (id) => startWarp(envTransition(levelById(id))),
     get warp() { return warp && { phase: warp.timeline.phase, t: warp.timeline.time, arrived: warp.arrived }; },
+    /**
+     * Frame cost without vsync: run n frames by hand, forcing the GPU to
+     * finish each one (1-pixel readback). Returns ms per frame (CPU + GPU).
+     */
+    bench(n = 120) {
+      const gl = world.renderer.getContext();
+      const px = new Uint8Array(4);
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) {
+        tickFrame(last + 1000 / 60);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      }
+      return (performance.now() - t0) / n;
+    },
+    /** CPU ms per minimap.draw() call, averaged over n draws. */
+    benchMinimap(n = 600) {
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) minimap.draw(game, time + i / 60, world.camYaw - Math.PI);
+      return (performance.now() - t0) / n;
+    },
+    minimap,
+    /** Emulate a touch device's render caps (or undo it) without reloading. */
+    setTouch(on) { world.touch = on; resize(); return world.quality; },
   };
   // `/?og` renders the link-preview card (public/og-image.jpg).
   const og = () => import('./dev/og.js').then((m) => m.renderOgCard({ game, world, snake3d, orbs3d, levelById }));

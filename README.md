@@ -37,7 +37,22 @@ arrives behind its name, and that world's level select appears. Any key or tap s
 Each world is a background diorama only (`src/env/*.js`): glaciers, meltwater falls, aurora and snow;
 a jungle canopy with a patrolling space tiger, fireflies and spores; a deep ocean with jellyfish, a whale,
 kelp, light shafts and bubbles. Nothing in the background can be hit or eaten. A new world is a new module
-in `src/env/`, one line in `src/env/index.js`, and a ladder in `LEVELS`.
+in `src/env/`, one loader line in `src/env/index.js`, and a ladder in `LEVELS`.
+
+Worlds are loaded on demand, one at a time: each is its own build chunk, fetched and built when the
+player enters it (selecting one of its levels, or flying the wormhole to it) and disposed when they leave.
+The wormhole is the loading window; if the world isn't built by the end of the flight, the tunnel holds a
+moment longer. Deep space is the boot world and always stays loaded.
+
+## Performance
+
+- **Touch devices:** pixel ratio capped at 1.5 (desktop 2); the bloom pass's working buffer is capped at
+  720px on its long side (`src/quality.js`).
+- **Minimap:** redrawn every other frame; the starfield and the board (streets, edge glow, rocks) are cached
+  layers; no per-frame allocations.
+- **`?perf=1`** shows a small readout: average frame time and CPU work per frame (60-frame rolling), pixel
+  ratio, JS heap (where the browser exposes it), GPU geometries/textures and the resident world. Off unless
+  the parameter is present; it works on the live site too, for checking on a real phone.
 
 ## Play
 
@@ -61,7 +76,7 @@ in `src/env/`, one line in `src/env/index.js`, and a ladder in `LEVELS`.
 ```sh
 npm install
 npm run dev       # local dev server
-npm test          # grid-logic tests (node:test)
+npm test          # grid logic, levels, render caps, world loader (node:test)
 npm run build     # static site -> dist/
 npm run preview   # serve dist/
 npm run icons     # regenerate the PWA icons in public/icons/
@@ -75,7 +90,9 @@ Stack: Vite + Three.js, plain JavaScript. No backend. `dist/` is a static site t
 | --- | --- |
 | `src/game.js` | Pure grid logic: sectors (`LEVELS`), movement, direction queue, orbs, scoring, quota/win, death. Source of truth. |
 | `src/progress.js` | Unlocked levels and per-level best scores (localStorage). |
-| `src/env/` | Background worlds: `antarctica.js`, `jungle.js`, `ocean.js`, shared `common.js`, registry `index.js`. |
+| `src/env/` | Background worlds: `antarctica.js`, `jungle.js`, `ocean.js`, shared `common.js`, lazy registry `index.js`, one-at-a-time `loader.js`. |
+| `src/quality.js` | Render-cost caps for touch devices (pixel ratio, bloom size). |
+| `src/perf.js` | The `?perf=1` readout. |
 | `src/cinematic.js` | Wormhole timeline (pure logic, tested). |
 | `src/wormhole.js` | The wormhole scene: tunnel, rings, destination planet, flying snake. |
 | `src/scene.js` | Three.js world: per-sector street grid, edge curtain, rock walls, retro grid below, sky, planets, skybox asteroids, bloom, street-view follow camera. |
