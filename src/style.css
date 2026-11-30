@@ -646,3 +646,77 @@ html.pseudo-fs::-webkit-scrollbar { display: none; }
   .overlay h2.win { font-size: 30px; }
   .final b { font-size: 24px; }
 }
+
+/* ---------- v4: environments in the sector select ---------- */
+.sectors {
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  padding: 2px 6px 2px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(156, 112, 255, 0.5) transparent;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.env-head {
+  position: sticky;
+  top: -2px;
+  z-index: 1;
+  padding: 6px 4px 4px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: var(--purple);
+  background: rgb(9, 7, 30);
+  box-shadow: 0 6px 8px -6px rgba(0, 0, 0, 0.8);
+}
+.env-head.env-antarctica { color: #a8dcff; }
+.env-head.env-jungle { color: #8dff9a; }
+.env-head.env-ocean { color: #5fe8e0; }
+@media (max-height: 520px) {
+  .sectors { max-height: 52vh; }
+}
+@media (orientation: portrait) {
+  .touch .sectors { max-height: calc(100vh - var(--mm) - 420px); min-height: 150px; }
+}
+
+/* ---------- v4: wormhole cinematic ---------- */
+#warp {
+  background: none;
+  cursor: pointer;
+  z-index: 7;
+  place-items: center;
+}
+.is-warp #hud, .is-warp #dpad, .is-warp .orb-ind, .is-warp #a2hs { display: none !important; }
+.warp-flash {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at center, #fff 0%, rgba(220, 240, 255, 0.9) 40%, rgba(180, 200, 255, 0) 80%);
+  opacity: 0;
+}
+#warp.flash .warp-flash { animation: warp-flash 1.1s ease-out forwards; }
+@keyframes warp-flash { 0% { opacity: 0; } 35% { opacity: 1; } 100% { opacity: 0; } }
+.warp-card { text-align: center; opacity: 0; transform: scale(0.92); transition: opacity 0.5s ease, transform 0.8s ease; }
+#warp.arrived .warp-card { opacity: 1; transform: scale(1); }
+.warp-kicker { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.4em; color: rgba(220, 214, 255, 0.8); }
+.warp-name {
+  margin: 0;
+  font-size: clamp(30px, 8vw, 72px);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #fff;
+  text-shadow: 0 0 18px rgba(150, 220, 255, 0.95), 0 0 48px rgba(255, 106, 213, 0.6);
+}
+html[data-env='antarctica'] .warp-name { text-shadow: 0 0 18px rgba(170, 225, 255, 0.95), 0 0 48px rgba(120, 180, 255, 0.7); }
+html[data-env='jungle'] .warp-name { text-shadow: 0 0 18px rgba(140, 255, 160, 0.95), 0 0 48px rgba(240, 230, 110, 0.6); }
+html[data-env='ocean'] .warp-name { text-shadow: 0 0 18px rgba(95, 232, 224, 0.95), 0 0 48px rgba(122, 140, 255, 0.7); }
+.warp-sub { margin: 10px 0 0; font-size: 14px; font-weight: 700; letter-spacing: 0.24em; color: var(--cyan); }
+.warp-skip {
+  position: absolute; bottom: calc(var(--sab) + 18px); left: 0; right: 0; margin: 0;
+  text-align: center; font-size: 12px; letter-spacing: 0.16em; color: rgba(220, 214, 255, 0.55);
+}
+.warp-card {
+  padding: 22px 34px 20px;
+  border-radius: 18px;
+  background: radial-gradient(ellipse at center, rgba(4, 3, 22, 0.78) 0%, rgba(4, 3, 22, 0.55) 60%, rgba(4, 3, 22, 0) 100%);
+}
+#warp .warp-name { color: #fff; }

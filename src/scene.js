@@ -14,6 +14,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GRID } from './game.js';
+import { SPACE_PALETTE, ENV_MODULES } from './env/index.js';
 
 // Half the current sector's size. A live binding: World.setLevel() changes
 // it, and toWorld() (used by the snake and orbs) always reads the current one.
@@ -56,7 +57,8 @@ export class World {
     this.time = 0;
 
     this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.45, 0.72);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -64,9 +66,52 @@ export class World {
     this.animated = [];
     this.buildLights();
     this.buildSky();
+    // The original deep-space backdrop is the 'space' environment.
+    this.spaceGroup = new THREE.Group();
+    this.scene.add(this.spaceGroup);
     this.buildUnderworld();
     this.buildDecor();
+    this.envs = { space: { group: this.spaceGroup, palette: SPACE_PALETTE, update: null } };
+    this.envId = 'space';
     this.setLevel({ grid: GRID, rocks: [] });
+    this.setEnvironment('space');
+  }
+
+  /**
+   * Switch the background world. Environments are built on first use and
+   * kept. A broken environment never takes the game down: if it fails to
+   * build, the deep-space backdrop is used instead.
+   */
+  setEnvironment(id) {
+    if (!this.envs[id] && ENV_MODULES[id]) {
+      try {
+        const mod = ENV_MODULES[id];
+        const built = mod.build({ maxHalf: 15 });
+        this.scene.add(built.group);
+        this.envs[id] = { group: built.group, palette: mod.palette, update: built.update };
+      } catch (err) {
+        console.error(`[shhnake] environment "${id}" failed to build; using deep space`, err);
+        this.envs[id] = this.envs.space;
+      }
+    }
+    const env = this.envs[id] || this.envs.space;
+    for (const e of Object.values(this.envs)) e.group.visible = e === env;
+    this.env = env;
+    this.envId = id;
+    this.applyPalette(env.palette);
+  }
+
+  applyPalette(p) {
+    this.scene.background.set(p.background);
+    this.scene.fog.color.set(p.fog[0]);
+    this.scene.fog.density = p.fog[1];
+    this.hemi.color.set(p.hemi[0]);
+    this.hemi.groundColor.set(p.hemi[1]);
+    this.hemi.intensity = p.hemi[2];
+    const u = this.sky.material.uniforms;
+    for (const k of ['baseLo', 'baseHi', 'nebA', 'nebB', 'horizon']) {
+      u[`u${k[0].toUpperCase()}${k.slice(1)}`].value.fromArray(p.sky[k]);
+    }
   }
 
   /**
@@ -96,7 +141,8 @@ export class World {
   }
 
   buildLights() {
-    this.scene.add(new THREE.HemisphereLight('#c3b2ff', '#1a1040', 1.45));
+    this.hemi = new THREE.HemisphereLight('#c3b2ff', '#1a1040', 1.45);
+    this.scene.add(this.hemi);
     const key = new THREE.DirectionalLight('#ffffff', 1.5);
     key.position.set(-8, 20, 10);
     this.scene.add(key);
@@ -115,7 +161,14 @@ export class World {
         side: THREE.BackSide,
         depthWrite: false,
         fog: false,
-        uniforms: { uTime: { value: 0 } },
+        uniforms: {
+          uTime: { value: 0 },
+          uBaseLo: { value: new THREE.Vector3() },
+          uBaseHi: { value: new THREE.Vector3() },
+          uNebA: { value: new THREE.Vector3() },
+          uNebB: { value: new THREE.Vector3() },
+          uHorizon: { value: new THREE.Vector3() },
+        },
         vertexShader: /* glsl */ `
           varying vec3 vDir;
           void main() {
@@ -125,6 +178,7 @@ export class World {
         fragmentShader: /* glsl */ `
           varying vec3 vDir;
           uniform float uTime;
+          uniform vec3 uBaseLo, uBaseHi, uNebA, uNebB, uHorizon;
           float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
           float noise(vec3 x) {
             vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -138,12 +192,10 @@ export class World {
             float n2 = fbm(d * 4.5 + vec3(5.2, 1.3, uTime * 0.008));
             // Horizon glow band like an 80s synth sky.
             float horizon = exp(-abs(d.y + 0.02) * 9.0);
-            vec3 base = mix(vec3(0.015, 0.01, 0.05), vec3(0.05, 0.02, 0.14), smoothstep(-0.4, 0.5, d.y));
-            vec3 pink = vec3(0.6, 0.15, 0.55);
-            vec3 blue = vec3(0.12, 0.22, 0.65);
+            vec3 base = mix(uBaseLo, uBaseHi, smoothstep(-0.4, 0.5, d.y));
             float neb = smoothstep(0.45, 0.85, n);
             float neb2 = smoothstep(0.5, 0.9, n2);
-            vec3 col = base + pink * neb * 0.5 + blue * neb2 * 0.45 + vec3(0.45, 0.1, 0.5) * horizon * 0.35;
+            vec3 col = base + uNebA * neb + uNebB * neb2 + uHorizon * horizon;
             gl_FragColor = vec4(col, 1.0);
           }`,
       }),
@@ -413,7 +465,7 @@ export class World {
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), mat);
     plane.rotation.x = -Math.PI / 2;
     plane.position.y = -14;
-    this.scene.add(plane);
+    this.spaceGroup.add(plane);
   }
 
   buildDecor() {
@@ -443,7 +495,7 @@ export class World {
         m.rotation.x = spin * 0.5 * t;
         m.position.y = y0 + Math.sin(t * 0.5 + bob) * 0.4;
       });
-      this.scene.add(m);
+      this.spaceGroup.add(m);
     }
 
     // Planets placed around the horizon so every heading has something.
@@ -462,7 +514,7 @@ export class World {
         rg.rotation.y = 0.3;
         p.add(rg);
       }
-      this.scene.add(p);
+      this.spaceGroup.add(p);
       this.animated.push((t) => { p.rotation.y = t * 0.02; });
     };
     planet(26, '#6b4bc4', '#2a1060', [-140, 30, -260], '#c58cff');
@@ -495,7 +547,7 @@ export class World {
     const sun = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), sunMat);
     sun.position.set(0, 18, 420);
     sun.lookAt(0, 18, 0);
-    this.scene.add(sun);
+    this.spaceGroup.add(sun);
   }
 
   resize(width, height, bottomInset = 0) {
@@ -555,11 +607,23 @@ export class World {
     this.sunMat.uniforms.uTime.value = time;
     for (const fn of this.animated) fn(time);
     for (const fn of this.boardAnimated) fn(time);
+    const dt = Math.min(0.1, Math.max(0, time - (this.lastTick ?? time)));
+    this.lastTick = time;
+    this.env?.update?.(time, dt, this.camera);
     for (const fn of this.boardAnimated) fn(time);
   }
 
   render() {
     this.composer.render();
+  }
+
+  /** Render another scene (the wormhole) through the same bloom pipeline. */
+  renderScene(scene, camera) {
+    this.renderPass.scene = scene;
+    this.renderPass.camera = camera;
+    this.composer.render();
+    this.renderPass.scene = this.scene;
+    this.renderPass.camera = this.camera;
   }
 }
 

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test tests/game.test.js",
+    "test": "node --test tests/game.test.js tests/levels.test.js",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {
