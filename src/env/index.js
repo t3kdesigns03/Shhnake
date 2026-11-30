@@ -3,6 +3,7 @@
 // is: write a module, register it here, add its ladder to LEVELS.
 
 import * as antarctica from './antarctica.js';
+import * as jungle from './jungle.js';
 
 /** The original deep-space look (7G / 12B / 21C). Values match v3 exactly. */
 export const SPACE_PALETTE = {
@@ -20,4 +21,5 @@ export const SPACE_PALETTE = {
 
 export const ENV_MODULES = {
   antarctica,
+  jungle,
 };

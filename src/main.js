@@ -158,7 +158,7 @@ function renderSectorList() {
   // Keep the selected level in view inside the scrolling list.
   if (selectedEl) {
     const top = selectedEl.offsetTop - list.offsetTop;
-    const head = selectedEl.previousElementSibling?.classList.contains('env-head') ? 28 : 0;
+    const head = 34; // the sticky world header sits over the top of the list
     if (top - head < list.scrollTop || top + selectedEl.offsetHeight > list.scrollTop + list.clientHeight) {
       list.scrollTop = Math.max(0, top - head - 8);
     }
