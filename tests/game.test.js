@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Game, GRID, BASE_SPEED, MAX_SPEED, LEVELS, QUOTA, SPAWN_X, RESUME_GRACE, levelById, reaches,
+  Game, GRID, BASE_SPEED, SPEED_RAMP, MAX_SPEED, LEVELS, QUOTA, SPAWN_X, RESUME_GRACE, levelById, reaches,
 } from '../src/game.js';
 import { Progress, MemoryStorage, bestKey, UNLOCKED_KEY, LEGACY_BEST_KEY } from '../src/progress.js';
 
@@ -103,7 +103,7 @@ test('eating an energy orb scores 10, grows by 1 and speeds up', () => {
   g.orb = { x: SPAWN_X + 1, y: C };
   g.step();
   assert.equal(g.score, 10);
-  assert.equal(g.speed, BASE_SPEED + 0.25);
+  assert.equal(g.speed, BASE_SPEED + SPEED_RAMP / QUOTA); // 6.12 on 7G
   g.step();
   assert.equal(g.snake.length, 4);
 });
@@ -142,7 +142,7 @@ test('newly spawned orbs are never right next to the head', () => {
   }
 });
 
-test('speed caps at 14', () => {
+test('speed has a safety ceiling of 14', () => {
   const g = new Game();
   g.eaten = 1000;
   assert.equal(g.speed, MAX_SPEED);
@@ -229,11 +229,11 @@ test('death mid-sector resets the quota for the next attempt', () => {
 test('sectors carry their own parameters', () => {
   const b = new Game({ level: levelById('12B') });
   assert.equal(b.grid, 20);
-  assert.equal(b.speed, 7);
+  assert.equal(b.speed, 6);
   assert.equal(b.rocks.length, 6);
   const n = new Game({ level: levelById('21C') });
   assert.equal(n.grid, 24);
-  assert.equal(n.speed, 8);
+  assert.equal(n.speed, 6);
   assert.equal(n.level.bonusChance, 1 / 4);
   assert.deepEqual(n.head, { x: SPAWN_X, y: 12 });
   // 24x24: the east wall is further away.

@@ -75,13 +75,13 @@ function toast(msg, ms = 4200) {
 }
 
 function updateHud(force = false) {
-  const key = `${level.id}|${game.score}|${best}|${game.snake.length}|${game.speedLevel}|${game.eaten}`;
+  const key = `${level.id}|${game.score}|${best}|${game.snake.length}|${game.displaySpeed}|${game.eaten}`;
   if (!force && key === lastHud) return;
   lastHud = key;
   $('score').textContent = game.score.toLocaleString();
   $('best').textContent = best.toLocaleString();
   $('len').textContent = game.snake.length;
-  $('spd').textContent = game.speedLevel;
+  $('spd').textContent = game.displaySpeed;
   $('orbs').textContent = `${game.eaten}/${game.quota}`;
 }
 
