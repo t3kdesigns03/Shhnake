@@ -5,9 +5,10 @@
 
 import * as THREE from 'three';
 import { toWorld, makeGlowTexture, yawFor } from './scene.js';
-import { GRID } from './game.js';
+import { LEVELS } from './game.js';
 
-const MAX = GRID * GRID + 4;
+const MAX_GRID = Math.max(...LEVELS.map((l) => l.grid));
+const MAX = MAX_GRID * MAX_GRID + 4;
 const BODY_Y = 0.42;
 const HEAD_Y = 0.5;
 

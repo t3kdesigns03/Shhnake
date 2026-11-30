@@ -78,6 +78,15 @@ export class Sfx {
     this.tone(210, 0, 0.55, { type: 'square', gain: 0.12, slideTo: 40 });
   }
 
+  /** Sector clear: a short rising fanfare. */
+  clear() {
+    if (!this.ready) return;
+    const notes = [[784, 0.09], [988, 0.09], [1175, 0.09], [1568, 0.12], [1175, 0.08], [1568, 0.3]];
+    let t = 0;
+    for (const [f, d] of notes) { this.tone(f, t, d, { gain: 0.2 }); t += d; }
+    this.tone(392, 0, t, { type: 'triangle', gain: 0.1 });
+  }
+
   start() {
     if (!this.ready) return;
     const notes = [523, 659, 784, 1047];

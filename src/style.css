@@ -202,7 +202,11 @@ button {
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; border: 2px solid; }
 .dot.energy { border-color: #3fb4ff; box-shadow: 0 0 5px #3fb4ff; }
 .dot.bonus { border-color: #c060ff; box-shadow: 0 0 5px #c060ff; }
-.dot.you { border-color: #7dffd8; background: #7dffd8; box-shadow: 0 0 5px #7dffd8; }
+.dot.you { border-color: #78ff8c; background: #78ff8c; box-shadow: 0 0 5px #78ff8c; }
+.sq { width: 8px; height: 8px; display: inline-block; }
+.sq.rock { background: #5a2a10; border: 2px solid #ff8a2a; }
+.rock-legend { display: none !important; }
+.has-rocks .rock-legend { display: flex !important; }
 
 /* ---------- D-pad ---------- */
 #dpad {
@@ -416,20 +420,6 @@ button {
 .overlay { z-index: 3; }
 #hud, #dpad { z-index: 4; }
 
-/* Steering-mode pill */
-.icon-btn.pill {
-  width: auto;
-  padding: 0 11px 0 9px;
-  gap: 6px;
-  display: inline-flex;
-  align-items: center;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-}
-.icon-btn.pill svg { fill: none; }
-.compass .icon-btn.pill { color: var(--pink); }
-
 /* Off-screen orb arrows at the screen edge */
 .orb-ind {
   position: absolute;
@@ -447,9 +437,6 @@ button {
 .orb-ind.energy svg { fill: #3fb4ff; filter: drop-shadow(0 0 6px #3fb4ff); }
 .orb-ind.bonus svg { fill: #c060ff; filter: drop-shadow(0 0 6px #c060ff); }
 
-@media (max-width: 420px) {
-  .icon-btn.pill { padding: 0 8px 0 7px; font-size: 10px; letter-spacing: 0.08em; }
-}
 
 /* Pseudo-fullscreen: let a real swipe on the game scroll the page — that is
    what makes iPhone Safari shrink its toolbars. Controls stay swipe-proof. */
@@ -506,3 +493,156 @@ html.pseudo-fs .buttons { touch-action: none; }
 }
 html.pseudo-fs { scrollbar-width: none; }
 html.pseudo-fs::-webkit-scrollbar { display: none; }
+
+/* ---------- v3: sectors, clear screen, steer-only D-pad ---------- */
+/* Down is "reverse" in steer mode — a no-op — so it's visually quiet. */
+#dpad .down { opacity: 0.38; }
+
+.orbs-stat b { color: #9dffb0; text-shadow: 0 0 8px rgba(120, 255, 140, 0.6); }
+
+#title { cursor: default; }
+#title .card { max-width: 460px; width: 100%; }
+
+.sectors {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 auto 14px;
+  max-width: 420px;
+}
+.sector {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "main best" "meta best";
+  align-items: center;
+  gap: 2px 12px;
+  padding: 9px 14px;
+  text-align: left;
+  background: rgba(14, 10, 44, 0.82);
+  border: 1px solid rgba(156, 112, 255, 0.45);
+  border-radius: 12px;
+  box-shadow: 0 0 10px rgba(110, 70, 255, 0.2);
+}
+.sector:hover { border-color: var(--cyan); }
+.sector.selected {
+  border-color: var(--cyan);
+  background: rgba(30, 22, 90, 0.92);
+  box-shadow: 0 0 16px rgba(95, 240, 255, 0.45), inset 0 0 12px rgba(95, 240, 255, 0.12);
+}
+.sector .s-main { grid-area: main; display: flex; gap: 10px; align-items: baseline; }
+.sector .s-name { font-weight: 800; letter-spacing: 0.14em; font-size: 14px; color: var(--cyan); }
+.sector .s-sub { font-size: 12px; color: var(--purple); letter-spacing: 0.04em; }
+.sector .s-meta { grid-area: meta; font-size: 10px; letter-spacing: 0.12em; color: rgba(220, 214, 255, 0.6); }
+.sector .s-best { grid-area: best; font-size: 10px; letter-spacing: 0.14em; color: rgba(220, 214, 255, 0.7); text-align: right; }
+.sector .s-best b { display: block; font-size: 18px; color: var(--pink); letter-spacing: 0.02em; text-shadow: 0 0 8px rgba(255, 106, 213, 0.6); }
+.sector.locked { opacity: 0.45; filter: grayscale(0.85); cursor: not-allowed; }
+.sector.locked .s-name { color: rgba(220, 214, 255, 0.8); }
+.sector.locked .s-meta { color: rgba(255, 200, 140, 0.8); }
+.lock {
+  display: inline-block; width: 14px; height: 11px; margin-top: 6px;
+  border: 2px solid rgba(220, 214, 255, 0.7); border-radius: 2px; position: relative;
+}
+.lock::before {
+  content: ""; position: absolute; left: 1px; top: -9px; width: 8px; height: 8px;
+  border: 2px solid rgba(220, 214, 255, 0.7); border-bottom: none; border-radius: 6px 6px 0 0;
+}
+
+.cta-btn {
+  padding: 11px 22px;
+  border-radius: 12px;
+  border: 1.5px solid var(--cyan);
+  background: linear-gradient(180deg, rgba(40, 30, 120, 0.95), rgba(20, 12, 70, 0.95));
+  color: var(--cyan);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  font-size: 15px;
+  text-shadow: 0 0 10px rgba(95, 240, 255, 0.7);
+  box-shadow: 0 0 18px rgba(95, 240, 255, 0.35);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.cta-btn:active { transform: scale(0.97); }
+.ghost-btn {
+  padding: 9px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: rgba(14, 10, 44, 0.7);
+  color: var(--text);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  font-size: 12px;
+}
+.ghost-btn:hover { border-color: var(--cyan); }
+.actions { display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; margin: 14px 0 8px; }
+.cta-btn[hidden] { display: none; }
+
+.overlay h2.win {
+  white-space: nowrap;
+  font-size: clamp(28px, 8vw, 52px);
+  color: #9dffb0;
+  text-shadow: 0 0 18px rgba(120, 255, 140, 0.75), 0 0 36px rgba(95, 240, 255, 0.4);
+}
+.unlock {
+  margin: 6px 0 0;
+  min-height: 1.2em;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: var(--cyan);
+  text-shadow: 0 0 12px rgba(95, 240, 255, 0.8);
+}
+#clear.show { transition: opacity 0.25s ease 0.1s; }
+#clear .card, #over .card { max-width: 560px; }
+.queued { min-height: 1.2em; margin: 4px 0; color: #9dffb0; font-weight: 700; letter-spacing: 0.14em; }
+.final { gap: 22px; }
+.final b { font-size: clamp(22px, 7vw, 34px); }
+
+/* The sector select on touch uses the whole screen; the D-pad hides there. */
+.touch.is-title #dpad { display: none; }
+.touch #title { padding-bottom: calc(var(--sab) + 20px); }
+.touch #title .keys { display: none; }
+
+/* Short screens (landscape phones): compact title + cards. */
+@media (max-height: 520px) {
+  .logo { font-size: 40px; }
+  .tagline { margin: 0 0 8px; font-size: 12px; }
+  .sectors { gap: 5px; margin-bottom: 8px; }
+  .sector { padding: 5px 12px; }
+  .sector .s-best b { font-size: 15px; }
+  .cta-btn { padding: 8px 18px; font-size: 13px; }
+  .overlay h2 { font-size: 30px; }
+  .actions { margin: 8px 0 4px; }
+  .new-best { margin-top: 4px; font-size: 16px; }
+  .touch .overlay { padding-bottom: 14px; padding-right: calc(var(--pad) * 3 + 40px); }
+  .touch #title { padding-right: 20px; }
+}
+@media (max-width: 420px) {
+  .stats { gap: 6px; font-size: 9px; letter-spacing: 0.06em; }
+  .stats b { font-size: 12px; }
+  .sector .s-sub { display: none; }
+}
+
+/* Touch portrait title: the card fits between the top HUD and the map. */
+@media (orientation: portrait) {
+  .touch #title {
+    align-items: start;
+    padding-top: calc(var(--sat) + 150px);
+    padding-bottom: calc(var(--sab) + var(--mm) + 64px);
+    overflow-y: auto;
+  }
+  .touch #title .logo { font-size: 48px; }
+  .touch #title .tagline { margin: 2px 0 12px; font-size: 13px; }
+  .touch .sectors { gap: 6px; margin-bottom: 12px; }
+  .touch .sector { padding: 7px 12px; }
+  .touch .sector .s-best b { font-size: 16px; }
+}
+
+/* Short landscape: keep cards clear of the score panel (left) and the
+   map / D-pad (right). */
+@media (max-height: 520px) and (orientation: landscape) {
+  .overlay,
+  .touch .overlay,
+  .touch #title {
+    padding: 10px calc(var(--sar) + var(--mm) + 30px) 10px calc(var(--sal) + 180px);
+  }
+  .overlay h2.win { font-size: 30px; }
+  .final b { font-size: 24px; }
+}

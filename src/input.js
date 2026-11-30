@@ -23,7 +23,7 @@ export function bindKeyboard({ onDir, onPause, onRestart, onMute, onAny }) {
       case 'KeyP':
       case 'Escape':
         e.preventDefault();
-        onPause();
+        onPause(e);
         break;
       case 'KeyR':
         onRestart();
