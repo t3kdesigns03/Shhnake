@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { Game, LEVELS, levelById, RESUME_GRACE } from './game.js';
+import { Game, LEVELS, levelById, RESUME_GRACE, QUOTA } from './game.js';
 import { Progress } from './progress.js';
 import { World, toWorld, yawFor } from './scene.js';
 import { Snake3D } from './snake3d.js';
@@ -433,6 +433,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// Keep the title copy in step with the quota.
+$('tagline').textContent = `Eat ${QUOTA} orbs to clear a sector. Don't bite your own tail.`;
 applyLevel(level);
 goTitle();
 requestAnimationFrame(frame);

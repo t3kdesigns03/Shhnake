@@ -6,7 +6,7 @@ of the whole sector for planning around your tail.
 
 ## Sectors
 
-Eat **15 orbs** (energy or bonus) to clear a sector. Clearing one unlocks the next; pick any unlocked
+Eat **25 orbs** (energy or bonus) to clear a sector. Clearing one unlocks the next; pick any unlocked
 sector from the title screen.
 
 | Sector | Grid | Base speed | Bonus chance | Twist |

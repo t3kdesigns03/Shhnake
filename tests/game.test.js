@@ -167,7 +167,7 @@ test('bonus orb is worth 50 and expires after 10 seconds', () => {
   assert.equal(h.bonus, null);
 });
 
-test('eating the quota (15 orbs, either kind) clears the sector — a win, not a death', () => {
+test('eating the quota (25 orbs, either kind) clears the sector — a win, not a death', () => {
   const g = new Game({ rng: () => 0.99 });
   const events = [];
   g.on('clear', (e) => events.push(['clear', e]));
@@ -192,7 +192,7 @@ test('eating the quota (15 orbs, either kind) clears the sector — a win, not a
   assert.equal(g.turn('down'), false);
 });
 
-test('quota counts up one orb at a time and only clears at 15', () => {
+test('quota counts up one orb at a time and only clears at the quota (25)', () => {
   const g = new Game({ rng: () => 0.99 });
   let cleared = 0;
   g.on('clear', () => cleared++);
