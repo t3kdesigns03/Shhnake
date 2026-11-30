@@ -4,6 +4,7 @@
 
 import * as antarctica from './antarctica.js';
 import * as jungle from './jungle.js';
+import * as ocean from './ocean.js';
 
 /** The original deep-space look (7G / 12B / 21C). Values match v3 exactly. */
 export const SPACE_PALETTE = {
@@ -22,4 +23,5 @@ export const SPACE_PALETTE = {
 export const ENV_MODULES = {
   antarctica,
   jungle,
+  ocean,
 };
