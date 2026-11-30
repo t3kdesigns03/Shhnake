@@ -537,8 +537,20 @@ function tickFrame(now) {
 
 }
 
+// `?perf=1`: frame-time / pixel-ratio / heap readout (off otherwise).
+let perf = null;
+if (new URLSearchParams(location.search).get('perf') === '1') {
+  import('./perf.js').then((m) => { perf = m.createPerfOverlay(world); });
+}
+
 function frame(now) {
-  tickFrame(now);
+  if (perf) {
+    const t0 = performance.now();
+    tickFrame(now);
+    perf.frame(now, performance.now() - t0);
+  } else {
+    tickFrame(now);
+  }
   requestAnimationFrame(frame);
 }
 
@@ -557,6 +569,27 @@ if (import.meta.env.DEV) {
     select: (id) => selectSector(levelById(id)),
     warpTo: (id) => startWarp(envTransition(levelById(id))),
     get warp() { return warp && { phase: warp.timeline.phase, t: warp.timeline.time, arrived: warp.arrived }; },
+    /**
+     * Frame cost without vsync: run n frames by hand, forcing the GPU to
+     * finish each one (1-pixel readback). Returns ms per frame (CPU + GPU).
+     */
+    bench(n = 120) {
+      const gl = world.renderer.getContext();
+      const px = new Uint8Array(4);
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) {
+        tickFrame(last + 1000 / 60);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      }
+      return (performance.now() - t0) / n;
+    },
+    /** CPU ms per minimap.draw() call, averaged over n draws. */
+    benchMinimap(n = 600) {
+      const t0 = performance.now();
+      for (let i = 0; i < n; i++) minimap.draw(game, time + i / 60, world.camYaw - Math.PI);
+      return (performance.now() - t0) / n;
+    },
+    minimap,
   };
   // `/?og` renders the link-preview card (public/og-image.jpg).
   const og = () => import('./dev/og.js').then((m) => m.renderOgCard({ game, world, snake3d, orbs3d, levelById }));
