@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  Game, LEVELS, ENVIRONMENTS, LADDER_QUOTAS, SPAWN_X, RUNWAY, levelById, nextLevel, envTransition,
+  Game, LEVELS, ENVIRONMENTS, LADDER_QUOTAS, BASE_SPEED, SPEED_RAMP, MAX_SPEED, SPAWN_X, RUNWAY, levelById, nextLevel, envTransition,
   isConnected, spawnCells, placeRocks,
 } from '../src/game.js';
 import { Progress, MemoryStorage } from '../src/progress.js';
@@ -17,23 +17,23 @@ test('LEVELS has 18 entries: 3 space sectors + 3 environments × 5 levels', () =
   for (const l of LEVELS) assert.ok(ENVIRONMENTS[l.env], `${l.id} has a known environment`);
 });
 
-test('7G / 12B / 21C are unchanged', () => {
+test('7G / 12B / 21C: parameters (all start at speed 6)', () => {
   const g7 = levelById('7G');
   assert.deepEqual([g7.grid, g7.baseSpeed, g7.quota, g7.rocks.length, g7.bonusChance], [20, 6, 25, 0, 1 / 6]);
   const g12 = levelById('12B');
-  assert.deepEqual([g12.grid, g12.baseSpeed, g12.quota, g12.rocks.length, g12.bonusChance], [20, 7, 25, 6, 1 / 6]);
+  assert.deepEqual([g12.grid, g12.baseSpeed, g12.quota, g12.rocks.length, g12.bonusChance], [20, 6, 25, 6, 1 / 6]);
   assert.deepEqual(g12.rocks, [
     { x: 6, y: 4 }, { x: 12, y: 5 }, { x: 16, y: 6 }, { x: 5, y: 15 }, { x: 11, y: 14 }, { x: 15, y: 16 },
   ]);
   const g21 = levelById('21C');
-  assert.deepEqual([g21.grid, g21.baseSpeed, g21.quota, g21.rocks.length, g21.bonusChance], [24, 8, 25, 0, 1 / 4]);
+  assert.deepEqual([g21.grid, g21.baseSpeed, g21.quota, g21.rocks.length, g21.bonusChance], [24, 6, 25, 0, 1 / 4]);
 });
 
-test('each environment ladder: quotas 25/30/35/40/45, grid grows, rocks added, +0.5 speed', () => {
+test('each environment ladder: quotas 25/30/35/40/45, grid grows, rocks added, speed stays 6', () => {
   const spec = {
-    antarctica: { speed: 6, grids: [20, 22, 24, 26, 28], rocks: [0, 3, 5, 7, 9], bonus: 1 / 6 },
-    jungle: { speed: 7, grids: [20, 22, 24, 26, 28], rocks: [2, 4, 6, 8, 10], bonus: 1 / 6 },
-    ocean: { speed: 8, grids: [22, 24, 26, 28, 30], rocks: [3, 5, 7, 9, 11], bonus: 1 / 4 },
+    antarctica: { grids: [20, 22, 24, 26, 28], rocks: [0, 3, 5, 7, 9], bonus: 1 / 6 },
+    jungle: { grids: [20, 22, 24, 26, 28], rocks: [2, 4, 6, 8, 10], bonus: 1 / 6 },
+    ocean: { grids: [22, 24, 26, 28, 30], rocks: [3, 5, 7, 9, 11], bonus: 1 / 4 },
   };
   assert.deepEqual(LADDER_QUOTAS, [25, 30, 35, 40, 45]);
   for (const [env, s] of Object.entries(spec)) {
@@ -41,7 +41,7 @@ test('each environment ladder: quotas 25/30/35/40/45, grid grows, rocks added, +
     assert.deepEqual(ls.map((l) => l.quota), [25, 30, 35, 40, 45], `${env} quotas`);
     assert.deepEqual(ls.map((l) => l.grid), s.grids, `${env} grids`);
     assert.deepEqual(ls.map((l) => l.rocks.length), s.rocks, `${env} rock counts`);
-    assert.deepEqual(ls.map((l) => l.baseSpeed), [0, 1, 2, 3, 4].map((i) => s.speed + i * 0.5), `${env} speeds`);
+    assert.deepEqual(ls.map((l) => l.baseSpeed), [6, 6, 6, 6, 6], `${env} speeds`);
     for (const l of ls) assert.equal(l.bonusChance, s.bonus, `${l.id} bonus chance`);
   }
 });
@@ -50,7 +50,7 @@ test('a game on an environment level uses its parameters and clears at its quota
   const l = levelById('A3');
   const g = new Game({ level: l, rng: () => 0.99 });
   assert.equal(g.grid, 24);
-  assert.equal(g.speed, 7);
+  assert.equal(g.speed, 6);
   assert.equal(g.quota, 35);
   let cleared = 0;
   g.on('clear', () => cleared++);
@@ -166,4 +166,41 @@ test('the wormhole is skippable at any point', () => {
     w.update(1); // stays done
     assert.equal(w.done, true);
   }
+});
+
+test('speed: every level starts at 6 and ramps about +3 cells/s across its quota, never near the cap', () => {
+  assert.equal(BASE_SPEED, 6);
+  assert.equal(SPEED_RAMP, 3);
+  for (const l of LEVELS) {
+    const g = new Game({ level: l, rng: () => 0.99 });
+    assert.equal(g.speed, 6, `${l.id} starts at 6`);
+    let prev = g.speed;
+    for (let eaten = 1; eaten < l.quota; eaten++) {
+      g.eaten = eaten;
+      assert.ok(Math.abs(g.speed - (6 + (3 * eaten) / l.quota)) < 1e-9, `${l.id} linear at ${eaten}`);
+      assert.ok(g.speed > prev, `${l.id} rises at orb ${eaten}`);
+      assert.ok(g.speed < 9 && g.speed < MAX_SPEED, `${l.id} stays below 9 mid-run`);
+      prev = g.speed;
+    }
+    g.eaten = l.quota; // the clearing orb
+    assert.ok(Math.abs(g.speed - 9) < 1e-9, `${l.id} reaches 9 at the quota`);
+  }
+});
+
+test('HUD speed is in cells/s: it matches the sector list at the start and climbs with orbs', () => {
+  for (const l of LEVELS) {
+    const g = new Game({ level: l, rng: () => 0.99 });
+    assert.equal(String(g.displaySpeed), String(l.baseSpeed), `${l.id} HUD = menu at start`);
+    let prev = g.displaySpeed;
+    for (let eaten = 1; eaten < l.quota; eaten++) {
+      g.eaten = eaten;
+      assert.ok(g.displaySpeed >= prev, `${l.id} never drops`);
+      assert.equal(g.displaySpeed, Math.round(g.speed * 10) / 10);
+      prev = g.displaySpeed;
+    }
+    assert.ok(prev >= 8.8, `${l.id} reads ~8.9 on the last orb before the quota`);
+  }
+  const g = new Game({ level: levelById('7G'), rng: () => 0.99 });
+  g.eaten = 1;
+  assert.equal(String(g.displaySpeed), '6.1'); // 6.12 shows one decimal
 });

@@ -14,21 +14,25 @@ level from the title screen. Quota counts energy + bonus orbs.
 | Sector | Grid | Base speed | Quota | Bonus | Twist |
 | --- | --- | --- | --- | --- | --- |
 | 7G · Training Grid | 20×20 | 6 | 25 | 1 in 6 | Tutorial |
-| 12B · Asteroid Belt | 20×20 | 7 | 25 | 1 in 6 | 6 rock walls (hitting one ends the run) |
-| 21C · Nebula Run | 24×24 | 8 | 25 | 1 in 4 | Bigger and faster |
+| 12B · Asteroid Belt | 20×20 | 6 | 25 | 1 in 6 | 6 rock walls (hitting one ends the run) |
+| 21C · Nebula Run | 24×24 | 6 | 25 | 1 in 4 | Bigger board, more bonuses |
 
 **Three planets, 5 levels each.** The quota resets to 25 at each world and climbs 25 / 30 / 35 / 40 / 45;
-base speed rises 0.5 per level; the grid grows and rocks are added:
+the grid grows and rocks are added:
 
-| World | Base speed | Grids (L1 → L5) | Rocks (L1 → L5) | Bonus |
-| --- | --- | --- | --- | --- |
-| Space Antarctica | 6 → 8 | 20, 22, 24, 26, 28 | 0, 3, 5, 7, 9 | 1 in 6 |
-| Space Jungle | 7 → 9 | 20, 22, 24, 26, 28 | 2, 4, 6, 8, 10 | 1 in 6 |
-| Underwater Space Ocean | 8 → 10 | 22, 24, 26, 28, 30 | 3, 5, 7, 9, 11 | 1 in 4 |
+| World | Grids (L1 → L5) | Rocks (L1 → L5) | Bonus |
+| --- | --- | --- | --- |
+| Space Antarctica | 20, 22, 24, 26, 28 | 0, 3, 5, 7, 9 | 1 in 6 |
+| Space Jungle | 20, 22, 24, 26, 28 | 2, 4, 6, 8, 10 | 1 in 6 |
+| Underwater Space Ocean | 22, 24, 26, 28, 30 | 3, 5, 7, 9, 11 | 1 in 4 |
 
 Rocks are placed by a seeded generator (`placeRocks`): never on the spawn row or near the spawn/runway,
 never touching another rock (so no walls), never next to the edge, and the board always stays fully
-connected from the spawn (flood fill). Speed still rises +0.25 cells/s per orb, capped at 14.
+connected from the spawn (flood fill).
+
+**Speed.** Every level starts at 6 cells/s; difficulty comes from the grids, rocks and quotas. Each orb
+adds `3 / quota` cells/s, so every level ramps evenly from 6 to 9 by its last orb (MAX_SPEED 14 is only a
+safety ceiling). The HUD's SPD shows the current speed in cells/s, the same units as the level list.
 
 Unlock chain: 21C → Antarctica L1, Antarctica L5 → Jungle L1, Jungle L5 → Ocean L1. Each of those three
 hand-offs plays the **wormhole**: the snake flies down a swirling tunnel of light toward the next world,

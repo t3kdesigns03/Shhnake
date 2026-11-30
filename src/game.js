@@ -3,9 +3,11 @@
 
 export const GRID = 20; // default (Sector 7G) grid size
 export const START_LENGTH = 3;
-export const BASE_SPEED = 6; // cells / second (Sector 7G)
-export const SPEED_STEP = 0.25; // per orb eaten
-export const MAX_SPEED = 14;
+export const BASE_SPEED = 6; // cells / second, the starting speed of every level
+// Cells / second gained across a whole level: each orb adds SPEED_RAMP / quota,
+// so every level ramps 6 → 9 by its last orb, whatever its quota.
+export const SPEED_RAMP = 3;
+export const MAX_SPEED = 14; // safety ceiling only; the ramp never reaches it
 export const ENERGY_POINTS = 10;
 export const BONUS_POINTS = 50;
 export const BONUS_CHANCE = 1 / 6; // per energy pickup (Sector 7G)
@@ -27,21 +29,20 @@ export const ENVIRONMENTS = {
 
 /** Orb quota per level inside an environment ladder (resets each environment). */
 export const LADDER_QUOTAS = [25, 30, 35, 40, 45];
-export const LADDER_SPEED_STEP = 0.5; // base speed rise per level in a ladder
 
 /**
  * A five-level environment ladder: grid grows, rocks are added gradually,
- * base speed rises 0.5 per level, quota 25 → 45. Rocks are placed by a
+ * quota 25 → 45. Every level starts at BASE_SPEED. Rocks are placed by a
  * seeded generator that obeys the placement rules (see placeRocks).
  */
-function ladder(env, prefix, { baseSpeed, bonusChance = 1 / 6, levels }) {
+function ladder(env, prefix, { bonusChance = 1 / 6, levels }) {
   return levels.map(([grid, rockCount, subtitle], i) => ({
     id: `${prefix}${i + 1}`,
     env,
     name: `${ENVIRONMENTS[env].short.replace('Space ', '')} L${i + 1}`,
     subtitle,
     grid,
-    baseSpeed: baseSpeed + i * LADDER_SPEED_STEP,
+    baseSpeed: BASE_SPEED,
     bonusChance,
     quota: LADDER_QUOTAS[i],
     rocks: placeRocks(grid, rockCount, `${prefix}${i + 1}`),
@@ -56,11 +57,11 @@ function ladder(env, prefix, { baseSpeed, bonusChance = 1 / 6, levels }) {
 export const LEVELS = [
   {
     id: '7G', env: 'space', name: 'Sector 7G', subtitle: 'Training Grid',
-    grid: 20, baseSpeed: 6, bonusChance: 1 / 6, quota: QUOTA, rocks: [],
+    grid: 20, baseSpeed: BASE_SPEED, bonusChance: 1 / 6, quota: QUOTA, rocks: [],
   },
   {
     id: '12B', env: 'space', name: 'Sector 12B', subtitle: 'Asteroid Belt',
-    grid: 20, baseSpeed: 7, bonusChance: 1 / 6, quota: QUOTA,
+    grid: 20, baseSpeed: BASE_SPEED, bonusChance: 1 / 6, quota: QUOTA,
     // Away from the spawn and clear of the spawn rows (centre ±2), so the
     // opening run east is always open.
     rocks: [
@@ -70,10 +71,9 @@ export const LEVELS = [
   },
   {
     id: '21C', env: 'space', name: 'Sector 21C', subtitle: 'Nebula Run',
-    grid: 24, baseSpeed: 8, bonusChance: 1 / 4, quota: QUOTA, rocks: [],
+    grid: 24, baseSpeed: BASE_SPEED, bonusChance: 1 / 4, quota: QUOTA, rocks: [],
   },
   ...ladder('antarctica', 'A', {
-    baseSpeed: 6,
     levels: [
       [20, 0, 'Thin Ice'],
       [22, 3, 'Floe Lanes'],
@@ -83,7 +83,6 @@ export const LEVELS = [
     ],
   }),
   ...ladder('jungle', 'J', {
-    baseSpeed: 7,
     levels: [
       [20, 2, 'Canopy Edge'],
       [22, 4, 'Vine Lanes'],
@@ -93,7 +92,6 @@ export const LEVELS = [
     ],
   }),
   ...ladder('ocean', 'O', {
-    baseSpeed: 8,
     bonusChance: 1 / 4,
     levels: [
       [22, 3, 'Shallows'],
@@ -257,12 +255,15 @@ export class Game {
   }
 
   get speed() {
-    return Math.min(MAX_SPEED, this.level.baseSpeed + this.eaten * SPEED_STEP);
+    return Math.min(MAX_SPEED, this.level.baseSpeed + this.eaten * (SPEED_RAMP / this.quota));
   }
 
-  /** 1-based speed level for the HUD (1 at the sector's base speed). */
-  get speedLevel() {
-    return 1 + Math.floor(this.speed - this.level.baseSpeed);
+  /**
+   * The current speed in cells / second, rounded to 0.1 for the HUD. Same
+   * units as the sector list's SPD, so the two agree at the start of a run.
+   */
+  get displaySpeed() {
+    return Math.round(this.speed * 10) / 10;
   }
 
   get stepInterval() {
