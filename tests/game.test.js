@@ -354,8 +354,9 @@ test('clearing a sector unlocks the next, and it persists', () => {
   q.clear('7G');
   assert.deepEqual(q.unlockedIds(), ['7G', '12B']);
   q.clear('12B');
-  assert.equal(q.clear('21C'), null);
-  assert.deepEqual(q.unlockedIds(), ['7G', '12B', '21C']);
+  assert.equal(q.clear('21C').id, 'A1'); // 21C leads on to Space Antarctica
+  assert.deepEqual(q.unlockedIds(), ['7G', '12B', '21C', 'A1']);
+  assert.equal(q.clear('O5'), null); // the last level has no next
 });
 
 test('best scores are saved per sector', () => {

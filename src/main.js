@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { Game, LEVELS, levelById, RESUME_GRACE, QUOTA } from './game.js';
+import { Game, LEVELS, ENVIRONMENTS, levelById, RESUME_GRACE, QUOTA } from './game.js';
 import { Progress } from './progress.js';
 import { World, toWorld, yawFor } from './scene.js';
 import { Snake3D } from './snake3d.js';
@@ -92,6 +92,8 @@ function mapDir(dir) {
 function applyLevel(next) {
   level = next;
   world.setLevel(level);
+  world.setEnvironment(level.env);
+  root.dataset.env = level.env;
   best = progress.best(level.id);
   const label = level.name.toUpperCase();
   $('sector-tag').textContent = label;
@@ -110,7 +112,14 @@ function prepareRun() {
 function renderSectorList() {
   const list = $('sectors');
   list.textContent = '';
+  let selectedEl = null;
   LEVELS.forEach((l, i) => {
+    if (i === 0 || LEVELS[i - 1].env !== l.env) {
+      const h = document.createElement('div');
+      h.className = `env-head env-${l.env}`;
+      h.textContent = ENVIRONMENTS[l.env].name;
+      list.appendChild(h);
+    }
     const unlocked = progress.isUnlocked(l.id);
     const b = document.createElement('button');
     b.className = 'sector';
@@ -139,8 +148,17 @@ function renderSectorList() {
       else selectSector(l);
     });
     list.appendChild(b);
+    if (l.id === level.id) selectedEl = b;
   });
   $('btn-start').textContent = `START ${level.name.toUpperCase()}`;
+  // Keep the selected level in view inside the scrolling list.
+  if (selectedEl) {
+    const top = selectedEl.offsetTop - list.offsetTop;
+    const head = selectedEl.previousElementSibling?.classList.contains('env-head') ? 28 : 0;
+    if (top - head < list.scrollTop || top + selectedEl.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = Math.max(0, top - head - 8);
+    }
+  }
 }
 
 function selectSector(l) {
@@ -407,8 +425,8 @@ function updateIndicator(el, cell) {
 let last = performance.now();
 let time = 0;
 
-function frame(now) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+function tickFrame(now) {
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   time += dt;
 
@@ -430,6 +448,10 @@ function frame(now) {
   updateIndicator($('ind-bonus'), state === 'playing' ? game.bonus : null);
   updateHud();
 
+}
+
+function frame(now) {
+  tickFrame(now);
   requestAnimationFrame(frame);
 }
 
@@ -445,6 +467,9 @@ if (import.meta.env.DEV) {
     game, world, fs, progress, levelById,
     get state() { return state; },
     get level() { return level; },
+    /** Advance n frames by hand (playtests run even when the tab is hidden). */
+    step(n = 1, ms = 1000 / 60) { for (let i = 0; i < n; i++) tickFrame(last + ms); },
+    select: (id) => selectSector(levelById(id)),
   };
   // `/?og` renders the link-preview card (public/og-image.jpg).
   const og = () => import('./dev/og.js').then((m) => m.renderOgCard({ game, world, snake3d, orbs3d, levelById }));

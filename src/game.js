@@ -15,17 +15,51 @@ export const SPAWN_X = 3; // head spawns near the west edge facing east
 export const RESUME_GRACE = 0.5; // seconds the snake holds still after unpausing
 export const QUEUE_MAX = 3;
 
+export const RUNWAY = 5; // cells ahead of the spawn that are always open
+
+/** Environments (planets). Each owns a background world and a level ladder. */
+export const ENVIRONMENTS = {
+  space: { id: 'space', name: 'DEEP SPACE', short: 'Deep Space' },
+  antarctica: { id: 'antarctica', name: 'SPACE ANTARCTICA', short: 'Space Antarctica' },
+  jungle: { id: 'jungle', name: 'SPACE JUNGLE', short: 'Space Jungle' },
+  ocean: { id: 'ocean', name: 'UNDERWATER SPACE OCEAN', short: 'Space Ocean' },
+};
+
+/** Orb quota per level inside an environment ladder (resets each environment). */
+export const LADDER_QUOTAS = [25, 30, 35, 40, 45];
+export const LADDER_SPEED_STEP = 0.5; // base speed rise per level in a ladder
+
 /**
- * Sector table. Adding a sector is a data change: grid size, base speed,
- * bonus chance, quota and blocked (rock) cells all live here.
+ * A five-level environment ladder: grid grows, rocks are added gradually,
+ * base speed rises 0.5 per level, quota 25 → 45. Rocks are placed by a
+ * seeded generator that obeys the placement rules (see placeRocks).
+ */
+function ladder(env, prefix, { baseSpeed, bonusChance = 1 / 6, levels }) {
+  return levels.map(([grid, rockCount, subtitle], i) => ({
+    id: `${prefix}${i + 1}`,
+    env,
+    name: `${ENVIRONMENTS[env].short.replace('Space ', '')} L${i + 1}`,
+    subtitle,
+    grid,
+    baseSpeed: baseSpeed + i * LADDER_SPEED_STEP,
+    bonusChance,
+    quota: LADDER_QUOTAS[i],
+    rocks: placeRocks(grid, rockCount, `${prefix}${i + 1}`),
+  }));
+}
+
+/**
+ * Level table. Adding a level — or a whole environment — is a data change:
+ * grid size, base speed, bonus chance, quota and rock cells all live here.
+ * Order is the unlock chain: clearing a level unlocks the next one.
  */
 export const LEVELS = [
   {
-    id: '7G', name: 'Sector 7G', subtitle: 'Training Grid',
+    id: '7G', env: 'space', name: 'Sector 7G', subtitle: 'Training Grid',
     grid: 20, baseSpeed: 6, bonusChance: 1 / 6, quota: QUOTA, rocks: [],
   },
   {
-    id: '12B', name: 'Sector 12B', subtitle: 'Asteroid Belt',
+    id: '12B', env: 'space', name: 'Sector 12B', subtitle: 'Asteroid Belt',
     grid: 20, baseSpeed: 7, bonusChance: 1 / 6, quota: QUOTA,
     // Away from the spawn and clear of the spawn rows (centre ±2), so the
     // opening run east is always open.
@@ -35,12 +69,131 @@ export const LEVELS = [
     ],
   },
   {
-    id: '21C', name: 'Sector 21C', subtitle: 'Nebula Run',
+    id: '21C', env: 'space', name: 'Sector 21C', subtitle: 'Nebula Run',
     grid: 24, baseSpeed: 8, bonusChance: 1 / 4, quota: QUOTA, rocks: [],
   },
+  ...ladder('antarctica', 'A', {
+    baseSpeed: 6,
+    levels: [
+      [20, 0, 'Thin Ice'],
+      [22, 3, 'Floe Lanes'],
+      [24, 5, 'Glacier Run'],
+      [26, 7, 'Crevasse Field'],
+      [28, 9, 'Polar Night'],
+    ],
+  }),
+  ...ladder('jungle', 'J', {
+    baseSpeed: 7,
+    levels: [
+      [20, 2, 'Canopy Edge'],
+      [22, 4, 'Vine Lanes'],
+      [24, 6, 'Tiger Trail'],
+      [26, 8, 'Spore Grove'],
+      [28, 10, 'Heart of the Wild'],
+    ],
+  }),
+  ...ladder('ocean', 'O', {
+    baseSpeed: 8,
+    bonusChance: 1 / 4,
+    levels: [
+      [22, 3, 'Shallows'],
+      [24, 5, 'Kelp Drift'],
+      [26, 7, 'Jelly Bloom'],
+      [28, 9, 'Abyss Lanes'],
+      [30, 11, 'Whale Song'],
+    ],
+  }),
 ];
 
 export const levelById = (id) => LEVELS.find((l) => l.id === id) || LEVELS[0];
+
+/** The level after `level` in the unlock chain, or null. */
+export function nextLevel(level, levels = LEVELS) {
+  const i = levels.findIndex((l) => l.id === level.id);
+  return i >= 0 && i + 1 < levels.length ? levels[i + 1] : null;
+}
+
+/**
+ * If clearing `level` moves the player to a new environment, returns
+ * { from, to, level } (the wormhole plays); otherwise null.
+ */
+export function envTransition(level, levels = LEVELS) {
+  const nxt = nextLevel(level, levels);
+  if (!nxt || nxt.env === level.env) return null;
+  return { from: level.env, to: nxt.env, level: nxt };
+}
+
+/** Spawn geometry for a grid (head, body behind it, runway ahead). */
+export function spawnCells(grid) {
+  const c = Math.floor(grid / 2);
+  const body = [];
+  for (let i = 0; i < START_LENGTH; i++) body.push({ x: SPAWN_X - i, y: c });
+  const runway = [];
+  for (let i = 1; i <= RUNWAY; i++) runway.push({ x: SPAWN_X + i, y: c });
+  return { centre: c, body, runway };
+}
+
+/** Flood fill from the spawn: true if every non-rock cell is reachable. */
+export function isConnected(grid, rocks) {
+  const blocked = new Set(rocks.map((r) => r.x * 1000 + r.y));
+  const { body } = spawnCells(grid);
+  const start = body[0];
+  const seen = new Set([start.x * 1000 + start.y]);
+  const stack = [start];
+  while (stack.length) {
+    const { x, y } = stack.pop();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      const k = nx * 1000 + ny;
+      if (nx < 0 || ny < 0 || nx >= grid || ny >= grid || blocked.has(k) || seen.has(k)) continue;
+      seen.add(k);
+      stack.push({ x: nx, y: ny });
+    }
+  }
+  return seen.size === grid * grid - blocked.size;
+}
+
+function seededRng(seedText) {
+  let h = 2166136261;
+  for (const ch of seedText) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Deterministically place `count` rock cells on a `grid` board:
+ * - never on the edge ring or the ring inside it (no one-cell gutters), the spawn row (spawn cell, body, runway and the
+ *   whole run east), or within 2 cells of the spawn/runway;
+ * - never touching another rock, even diagonally (no walls);
+ * - the board stays fully connected from the spawn.
+ */
+export function placeRocks(grid, count, seed) {
+  if (!count) return [];
+  const { centre, body, runway } = spawnCells(grid);
+  const guard = [...body, ...runway];
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const rng = seededRng(`${seed}:${attempt}`);
+    const rocks = [];
+    let tries = 0;
+    while (rocks.length < count && tries++ < 4000) {
+      const x = 2 + Math.floor(rng() * (grid - 4));
+      const y = 2 + Math.floor(rng() * (grid - 4));
+      if (y === centre) continue;
+      if (guard.some((g) => Math.max(Math.abs(g.x - x), Math.abs(g.y - y)) <= 2)) continue;
+      if (rocks.some((r) => Math.max(Math.abs(r.x - x), Math.abs(r.y - y)) <= 1)) continue;
+      rocks.push({ x, y });
+    }
+    if (rocks.length === count && isConnected(grid, rocks)) return rocks;
+  }
+  throw new Error(`placeRocks: could not place ${count} rocks on ${grid}x${grid}`);
+}
+
 
 export const DIRS = {
   up: { x: 0, y: -1 },

@@ -646,3 +646,35 @@ html.pseudo-fs::-webkit-scrollbar { display: none; }
   .overlay h2.win { font-size: 30px; }
   .final b { font-size: 24px; }
 }
+
+/* ---------- v4: environments in the sector select ---------- */
+.sectors {
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  padding: 2px 6px 2px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(156, 112, 255, 0.5) transparent;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.env-head {
+  position: sticky;
+  top: -2px;
+  z-index: 1;
+  padding: 6px 4px 4px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: var(--purple);
+  background: linear-gradient(180deg, rgba(8, 6, 28, 0.96) 70%, rgba(8, 6, 28, 0));
+}
+.env-head.env-antarctica { color: #a8dcff; }
+.env-head.env-jungle { color: #8dff9a; }
+.env-head.env-ocean { color: #5fe8e0; }
+@media (max-height: 520px) {
+  .sectors { max-height: 52vh; }
+}
+@media (orientation: portrait) {
+  .touch .sectors { max-height: calc(100vh - var(--mm) - 420px); min-height: 150px; }
+}
