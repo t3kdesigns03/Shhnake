@@ -4,19 +4,40 @@ Classic Nokia-style Snake on a 2D grid, rendered in 3D as a street view: a raise
 the snake's head down a sector of neon "space streets" (80s computer-space style), with a top-down minimap
 of the whole sector for planning around your tail.
 
-## Sectors
+## Levels and worlds
 
-Eat **25 orbs** (energy or bonus) to clear a sector. Clearing one unlocks the next; pick any unlocked
-sector from the title screen.
+18 levels in one `LEVELS` table (`src/game.js`). Clearing a level unlocks the next; pick any unlocked
+level from the title screen. Quota counts energy + bonus orbs.
 
-| Sector | Grid | Base speed | Bonus chance | Twist |
+**Deep space** (the original three sectors):
+
+| Sector | Grid | Base speed | Quota | Bonus | Twist |
+| --- | --- | --- | --- | --- | --- |
+| 7G · Training Grid | 20×20 | 6 | 25 | 1 in 6 | Tutorial |
+| 12B · Asteroid Belt | 20×20 | 7 | 25 | 1 in 6 | 6 rock walls (hitting one ends the run) |
+| 21C · Nebula Run | 24×24 | 8 | 25 | 1 in 4 | Bigger and faster |
+
+**Three planets, 5 levels each.** The quota resets to 25 at each world and climbs 25 / 30 / 35 / 40 / 45;
+base speed rises 0.5 per level; the grid grows and rocks are added:
+
+| World | Base speed | Grids (L1 → L5) | Rocks (L1 → L5) | Bonus |
 | --- | --- | --- | --- | --- |
-| 7G · Training Grid | 20×20 | 6 | 1 in 6 | Tutorial |
-| 12B · Asteroid Belt | 20×20 | 7 | 1 in 6 | 6 rock walls (hitting one ends the run) |
-| 21C · Nebula Run | 24×24 | 8 | 1 in 4 | Bigger and faster |
+| Space Antarctica | 6 → 8 | 20, 22, 24, 26, 28 | 0, 3, 5, 7, 9 | 1 in 6 |
+| Space Jungle | 7 → 9 | 20, 22, 24, 26, 28 | 2, 4, 6, 8, 10 | 1 in 6 |
+| Underwater Space Ocean | 8 → 10 | 22, 24, 26, 28, 30 | 3, 5, 7, 9, 11 | 1 in 4 |
 
-Speed rises +0.25 cells/s per orb inside a sector, capped at 14. Sectors live in the `LEVELS` table in
-`src/game.js`, so adding one is a data change.
+Rocks are placed by a seeded generator (`placeRocks`): never on the spawn row or near the spawn/runway,
+never touching another rock (so no walls), never next to the edge, and the board always stays fully
+connected from the spawn (flood fill). Speed still rises +0.25 cells/s per orb, capped at 14.
+
+Unlock chain: 21C → Antarctica L1, Antarctica L5 → Jungle L1, Jungle L5 → Ocean L1. Each of those three
+hand-offs plays the **wormhole**: the snake flies down a swirling tunnel of light toward the next world,
+arrives behind its name, and that world's level select appears. Any key or tap skips it.
+
+Each world is a background diorama only (`src/env/*.js`): glaciers, meltwater falls, aurora and snow;
+a jungle canopy with a patrolling space tiger, fireflies and spores; a deep ocean with jellyfish, a whale,
+kelp, light shafts and bubbles. Nothing in the background can be hit or eaten. A new world is a new module
+in `src/env/`, one line in `src/env/index.js`, and a ladder in `LEVELS`.
 
 ## Play
 
@@ -53,7 +74,10 @@ Stack: Vite + Three.js, plain JavaScript. No backend. `dist/` is a static site t
 | Path | What |
 | --- | --- |
 | `src/game.js` | Pure grid logic: sectors (`LEVELS`), movement, direction queue, orbs, scoring, quota/win, death. Source of truth. |
-| `src/progress.js` | Unlocked sectors and per-sector best scores (localStorage). |
+| `src/progress.js` | Unlocked levels and per-level best scores (localStorage). |
+| `src/env/` | Background worlds: `antarctica.js`, `jungle.js`, `ocean.js`, shared `common.js`, registry `index.js`. |
+| `src/cinematic.js` | Wormhole timeline (pure logic, tested). |
+| `src/wormhole.js` | The wormhole scene: tunnel, rings, destination planet, flying snake. |
 | `src/scene.js` | Three.js world: per-sector street grid, edge curtain, rock walls, retro grid below, sky, planets, skybox asteroids, bloom, street-view follow camera. |
 | `src/snake3d.js` | Procedural low-poly snake (head, eyes, neon seam rings, glow trail). |
 | `src/orbs3d.js` | Energy/bonus orbs and pickup particles. |

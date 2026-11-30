@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { Game, LEVELS, ENVIRONMENTS, levelById, envTransition, RESUME_GRACE, QUOTA } from './game.js';
+import { Game, LEVELS, ENVIRONMENTS, levelById, envTransition, RESUME_GRACE } from './game.js';
 import { WarpTimeline } from './cinematic.js';
 import { Wormhole } from './wormhole.js';
 import { Progress } from './progress.js';
@@ -155,6 +155,7 @@ function renderSectorList() {
     if (l.id === level.id) selectedEl = b;
   });
   $('btn-start').textContent = `START ${level.name.toUpperCase()}`;
+  $('tagline').textContent = `Eat ${level.quota} orbs to clear ${level.name}. Don't bite your own tail.`;
   // Keep the selected level in view inside the scrolling list.
   if (selectedEl) {
     const top = selectedEl.offsetTop - list.offsetTop;
@@ -541,8 +542,6 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// Keep the title copy in step with the quota.
-$('tagline').textContent = `Eat ${QUOTA} orbs to clear a sector. Don't bite your own tail.`;
 applyLevel(level);
 goTitle();
 requestAnimationFrame(frame);

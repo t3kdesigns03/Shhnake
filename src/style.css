@@ -667,7 +667,8 @@ html.pseudo-fs::-webkit-scrollbar { display: none; }
   font-weight: 800;
   letter-spacing: 0.22em;
   color: var(--purple);
-  background: linear-gradient(180deg, rgba(8, 6, 28, 0.96) 70%, rgba(8, 6, 28, 0));
+  background: rgb(9, 7, 30);
+  box-shadow: 0 6px 8px -6px rgba(0, 0, 0, 0.8);
 }
 .env-head.env-antarctica { color: #a8dcff; }
 .env-head.env-jungle { color: #8dff9a; }
@@ -718,3 +719,4 @@ html[data-env='ocean'] .warp-name { text-shadow: 0 0 18px rgba(95, 232, 224, 0.9
   border-radius: 18px;
   background: radial-gradient(ellipse at center, rgba(4, 3, 22, 0.78) 0%, rgba(4, 3, 22, 0.55) 60%, rgba(4, 3, 22, 0) 100%);
 }
+#warp .warp-name { color: #fff; }
