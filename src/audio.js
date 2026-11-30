@@ -87,6 +87,20 @@ export class Sfx {
     this.tone(392, 0, t, { type: 'triangle', gain: 0.1 });
   }
 
+  /** Wormhole: a long rising whoosh with a shimmer on top. */
+  warp(duration = 5) {
+    if (!this.ready) return;
+    this.tone(55, 0, duration, { type: 'sawtooth', gain: 0.08, slideTo: 440 });
+    this.tone(110, 0, duration * 0.9, { type: 'triangle', gain: 0.1, slideTo: 880 });
+    for (let i = 0; i < 10; i++) this.tone(1200 + i * 140, 0.3 + i * (duration / 11), 0.06, { type: 'triangle', gain: 0.05 });
+  }
+
+  /** Arrival chime at the end of the wormhole. */
+  arrive() {
+    if (!this.ready) return;
+    [523, 784, 1047, 1568].forEach((f, i) => this.tone(f, i * 0.1, 0.22, { type: 'triangle', gain: 0.16 }));
+  }
+
   start() {
     if (!this.ready) return;
     const notes = [523, 659, 784, 1047];

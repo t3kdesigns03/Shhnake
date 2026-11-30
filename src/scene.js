@@ -57,7 +57,8 @@ export class World {
     this.time = 0;
 
     this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(this.renderPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.45, 0.72);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -614,6 +615,15 @@ export class World {
 
   render() {
     this.composer.render();
+  }
+
+  /** Render another scene (the wormhole) through the same bloom pipeline. */
+  renderScene(scene, camera) {
+    this.renderPass.scene = scene;
+    this.renderPass.camera = camera;
+    this.composer.render();
+    this.renderPass.scene = this.scene;
+    this.renderPass.camera = this.camera;
   }
 }
 

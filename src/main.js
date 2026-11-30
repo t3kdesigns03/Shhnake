@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
-import { Game, LEVELS, ENVIRONMENTS, levelById, RESUME_GRACE, QUOTA } from './game.js';
+import { Game, LEVELS, ENVIRONMENTS, levelById, envTransition, RESUME_GRACE, QUOTA } from './game.js';
+import { WarpTimeline } from './cinematic.js';
+import { Wormhole } from './wormhole.js';
 import { Progress } from './progress.js';
 import { World, toWorld, yawFor } from './scene.js';
 import { Snake3D } from './snake3d.js';
@@ -39,7 +41,7 @@ const orbs3d = new Orbs3D(world.scene);
 const minimap = new Minimap($('minimap'));
 const sfx = new Sfx();
 
-let state = 'title'; // title | playing | paused | over | clear
+let state = 'title'; // title | playing | paused | over | clear | warp
 let best = progress.best(level.id);
 let endedAt = 0;
 let lastHud = '';
@@ -51,13 +53,15 @@ function defaultLevel() {
 }
 
 // ---------- UI helpers ----------
-const overlays = { title: $('title'), paused: $('paused'), over: $('over'), clear: $('clear') };
+const overlays = { title: $('title'), paused: $('paused'), over: $('over'), clear: $('clear'), warp: $('warp') };
 function setState(next) {
   state = next;
   for (const [k, el] of Object.entries(overlays)) el.classList.toggle('show', k === next);
   root.classList.toggle('is-playing', next === 'playing');
   root.classList.toggle('is-paused', next === 'paused');
   root.classList.toggle('is-title', next === 'title');
+  root.classList.toggle('is-warp', next === 'warp');
+  if (next !== 'clear') clearTimeout(warpTimer);
 }
 
 let toastTimer = 0;
@@ -207,16 +211,67 @@ function pause() {
 
 function restart() {
   sfx.unlock();
+  if (skipConsumed()) return;
   if (state === 'title') startRun();
   else if (state === 'clear' || state === 'over') { if (canRetry()) startRun({ fresh: true }); }
   else startRun({ fresh: true });
 }
 
 function nextSector() {
+  const tr = envTransition(level);
+  if (tr && progress.isUnlocked(tr.level.id)) { startWarp(tr); return; }
   const nxt = progress.next(level.id);
   if (!nxt || !progress.isUnlocked(nxt.id)) { startRun({ fresh: true }); return; }
   applyLevel(nxt);
   startRun({ fresh: true });
+}
+
+// ---------- Wormhole (environment hand-offs) ----------
+let wormhole = null; // built on first use
+let warp = null; // { timeline, transition, arrived }
+let warpTimer = 0;
+let skipAt = 0;
+const WARP_AUTOSTART_MS = 3500;
+
+function startWarp(transition) {
+  clearTimeout(warpTimer);
+  wormhole ||= new Wormhole();
+  wormhole.resize(app.clientWidth, app.clientHeight);
+  wormhole.start(transition.to);
+  warp = { timeline: new WarpTimeline(), transition, arrived: false };
+  $('warp-name').textContent = ENVIRONMENTS[transition.to].name;
+  $('warp-sub').textContent = `${transition.level.name.toUpperCase()} UNLOCKED · 5 LEVELS`;
+  $('warp').classList.remove('arrived', 'flash');
+  setState('warp');
+  sfx.warp(warp.timeline.timing.tunnel);
+}
+
+/** Leave the tunnel: the new world is loaded behind its name card. */
+function arriveWarp() {
+  if (!warp || warp.arrived) return;
+  warp.arrived = true;
+  applyLevel(warp.transition.level);
+  prepareRun();
+  $('warp').classList.add('arrived');
+  sfx.arrive();
+}
+
+function finishWarp() {
+  arriveWarp();
+  warp = null;
+  goTitle();
+}
+
+function skipWarp() {
+  if (state !== 'warp' || !warp) return;
+  warp.timeline.skip();
+  skipAt = performance.now();
+  finishWarp();
+}
+
+/** True right after a skip, so the same key/tap doesn't also act on the title. */
+function skipConsumed() {
+  return performance.now() - skipAt < 250;
 }
 
 function canRetry() {
@@ -231,7 +286,11 @@ function showQueued() {
 /** Any direction intent from keyboard or D-pad (dir=null for Space/Enter). */
 function onDir(dir) {
   sfx.unlock();
+  if (skipConsumed()) return;
   switch (state) {
+    case 'warp':
+      skipWarp();
+      break;
     case 'title':
       if (dir === 'up') moveSelection(-1);
       else if (dir === 'down') moveSelection(1);
@@ -301,18 +360,30 @@ game.on('clear', ({ score, time }) => {
     ? (newlyUnlocked ? `${upcoming.name.toUpperCase()} UNLOCKED` : '')
     : 'ALL SECTORS CLEAR';
   $('btn-next').hidden = !upcoming;
+  $('btn-next').innerHTML = 'NEXT SECTOR &#9656;';
   $('clear-hint').textContent = upcoming
     ? 'Tap / any arrow: next sector · R replay'
     : 'Tap / any arrow: replay · Esc sectors';
+  const tr = envTransition(level);
   setState('clear');
+  if (tr) {
+    // Last level of an environment: the wormhole to the next world opens
+    // on its own after a moment (or right away with NEXT / any arrow).
+    $('clear-unlock').textContent = `WORMHOLE TO ${ENVIRONMENTS[tr.to].name} OPEN`;
+    $('btn-next').innerHTML = 'ENTER WORMHOLE &#9656;';
+    $('clear-hint').textContent = 'Warping in a moment · tap / any arrow: go now · R replay';
+    warpTimer = setTimeout(() => { if (state === 'clear') startWarp(tr); }, WARP_AUTOSTART_MS);
+  }
   updateHud(true);
 });
 
 // ---------- Input ----------
 bindKeyboard({
   onDir,
+  onAny: (e) => { if (state === 'warp' && !e.repeat) skipWarp(); },
   onPause: (e) => {
     sfx.unlock();
+    if (skipConsumed()) return;
     if (state === 'playing' || state === 'paused') pause();
     else if ((state === 'over' || state === 'clear') && e?.code === 'Escape') goTitle();
   },
@@ -324,6 +395,7 @@ bindDpad($('dpad'), (dir) => onDir(dir));
 // 'click' (not pointerdown) so a swipe used to shrink Safari's bars doesn't
 // also start / resume a run.
 $('over').addEventListener('click', () => onDir(null));
+$('warp').addEventListener('pointerdown', (e) => { e.preventDefault(); sfx.unlock(); skipWarp(); });
 $('clear').addEventListener('click', () => onDir(null));
 $('paused').addEventListener('click', () => { sfx.unlock(); resume(); });
 $('btn-start').addEventListener('click', (e) => { e.stopPropagation(); sfx.unlock(); startRun(); });
@@ -393,6 +465,7 @@ function resize() {
     if (tops.length) inset = Math.max(0, (h - Math.min(...tops)) * 0.85);
   }
   world.resize(w, h, inset);
+  wormhole?.resize(w, h);
   minimap.resize();
 }
 new ResizeObserver(resize).observe(app);
@@ -432,11 +505,24 @@ function tickFrame(now) {
 
   if (state === 'playing') game.update(dt);
 
+  if (state === 'warp' && warp) {
+    const phase = warp.timeline.update(dt);
+    if (phase === 'tunnel') {
+      const t = warp.timeline.tunnelT;
+      if (t > 0.9) $('warp').classList.add('flash');
+      wormhole.update(t, time, dt);
+      world.renderScene(wormhole.scene, wormhole.camera);
+      return;
+    }
+    if (phase === 'title') arriveWarp();
+    else finishWarp();
+  }
+
   world.tick(time);
   snake3d.update(game, time, dt);
   orbs3d.update(game, time, dt);
   world.follow(snake3d.headWorld, game.dir, dt, {
-    snap: snapCam, mode: state === 'title' ? 'title' : 'play', length: game.snake.length,
+    snap: snapCam, mode: state === 'title' || state === 'warp' ? 'title' : 'play', length: game.snake.length,
   });
   snapCam = false;
   world.render();
@@ -470,6 +556,8 @@ if (import.meta.env.DEV) {
     /** Advance n frames by hand (playtests run even when the tab is hidden). */
     step(n = 1, ms = 1000 / 60) { for (let i = 0; i < n; i++) tickFrame(last + ms); },
     select: (id) => selectSector(levelById(id)),
+    warpTo: (id) => startWarp(envTransition(levelById(id))),
+    get warp() { return warp && { phase: warp.timeline.phase, t: warp.timeline.time, arrived: warp.arrived }; },
   };
   // `/?og` renders the link-preview card (public/og-image.jpg).
   const og = () => import('./dev/og.js').then((m) => m.renderOgCard({ game, world, snake3d, orbs3d, levelById }));
