@@ -1,17 +1,20 @@
-// Full-level top-down map of the sector (Sector 7G style): dark starfield
-// panel, neon street grid, glowing edge, the whole snake as a cyan -> purple
-// trail with its tail tip marked, energy/bonus orbs (bonus shows a countdown
-// ring), and a look-ahead ray from the head to whatever it will hit next.
+// Full-level top-down map of the sector: dark starfield panel, neon street
+// grid, glowing edge, rock walls (12B), the whole snake as a green trail with
+// an arrow head marker and its tail tip ringed, energy/bonus orbs (bonus shows
+// a countdown ring), and a look-ahead ray from the head to whatever it will
+// hit next.
 //
-// It can turn so the current heading points up (matching the street view and
-// view-relative steering) or stay north-up (compass steering). The whole
-// level always fits: while the map turns it shrinks just enough to show the
-// corners.
+// Colour rule: purple belongs to the BONUS orb only. The snake is always
+// green on the map, so a body segment can never be mistaken for a bonus.
+//
+// The map turns so the current heading always points up (matching the street
+// view and steering). The whole level always fits: while the map turns it
+// shrinks just enough to show the corners.
 
-import { GRID, DIRS } from './game.js';
+import { DIRS } from './game.js';
 
-const CYAN = [60, 230, 255];
-const PURPLE = [176, 76, 255];
+const HEAD_GREEN = [120, 255, 140];
+const TAIL_GREEN = [28, 150, 90];
 
 export class Minimap {
   constructor(canvas) {
@@ -58,6 +61,7 @@ export class Minimap {
     // Fit the board for the current rotation.
     const c = Math.abs(Math.cos(rotation));
     const s = Math.abs(Math.sin(rotation));
+    const GRID = game.grid;
     const board = (size * 0.9) / (c + s);
     const cell = board / GRID;
     ctx.save();
@@ -97,6 +101,21 @@ export class Minimap {
     ctx.strokeRect(0, 0, board, board);
     ctx.restore();
 
+    // Rock walls: solid orange blocks with an X.
+    for (const r of game.rocks) {
+      const x0 = r.x * cell;
+      const y0 = r.y * cell;
+      ctx.fillStyle = '#5a2a10';
+      ctx.fillRect(x0 + cell * 0.08, y0 + cell * 0.08, cell * 0.84, cell * 0.84);
+      ctx.strokeStyle = '#ff8a2a';
+      ctx.lineWidth = Math.max(1, cell * 0.12);
+      ctx.strokeRect(x0 + cell * 0.08, y0 + cell * 0.08, cell * 0.84, cell * 0.84);
+      ctx.beginPath();
+      ctx.moveTo(x0 + cell * 0.25, y0 + cell * 0.25); ctx.lineTo(x0 + cell * 0.75, y0 + cell * 0.75);
+      ctx.moveTo(x0 + cell * 0.75, y0 + cell * 0.25); ctx.lineTo(x0 + cell * 0.25, y0 + cell * 0.75);
+      ctx.stroke();
+    }
+
     const pts = interpolated(game);
     const head = pts[0];
     const heading = game.queue.length ? game.queue[game.queue.length - 1] : game.dir;
@@ -131,7 +150,7 @@ export class Minimap {
     ctx.shadowBlur = 7;
     for (let i = n - 1; i > 0; i--) {
       const t = i / Math.max(1, n - 1);
-      const col = mix(CYAN, PURPLE, t);
+      const col = mix(HEAD_GREEN, TAIL_GREEN, t);
       ctx.strokeStyle = `rgb(${col})`;
       ctx.shadowColor = `rgba(${col},0.9)`;
       ctx.lineWidth = cell * (0.64 - 0.14 * t);
@@ -151,47 +170,33 @@ export class Minimap {
     // Tail tip marker
     if (n > 1) {
       const tip = pts[n - 1];
-      ctx.strokeStyle = '#e0a8ff';
+      ctx.strokeStyle = '#d8ffe0';
       ctx.lineWidth = Math.max(1, cell * 0.1);
       ctx.beginPath();
       ctx.arc(cx(tip.x), cy(tip.y), cell * 0.42, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // Head: glowing disc with eyes + heading chevron
+    // Head: a bold arrow pointing along the heading (white core, green glow),
+    // a shape nothing else on the map uses.
     const hx = cx(head.x);
     const hy = cy(head.y);
     const d = DIRS[game.dir];
     const ang = Math.atan2(d.y, d.x);
+    const dead = !game.alive && !game.cleared;
     ctx.save();
     ctx.translate(hx, hy);
-    ctx.shadowColor = game.alive ? 'rgba(90,255,220,0.95)' : 'rgba(255,60,110,0.95)';
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = game.alive ? '#7dffd8' : '#ff5a7a';
-    ctx.beginPath();
-    ctx.arc(0, 0, cell * 0.62, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
     ctx.rotate(ang);
-    ctx.fillStyle = '#ffffff';
-    for (const sgn of [-1, 1]) {
-      ctx.beginPath();
-      ctx.arc(cell * 0.18, sgn * cell * 0.24, cell * 0.17, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#2a0f55';
-    for (const sgn of [-1, 1]) {
-      ctx.beginPath();
-      ctx.arc(cell * 0.24, sgn * cell * 0.24, cell * 0.09, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.fillStyle = '#eafffa';
-    ctx.strokeStyle = 'rgba(0,30,40,0.9)';
-    ctx.lineWidth = 1;
+    ctx.shadowColor = dead ? 'rgba(255,60,110,0.95)' : 'rgba(120,255,140,0.95)';
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = dead ? '#ff5a7a' : '#eaffe8';
+    ctx.strokeStyle = dead ? '#7a0f25' : '#1c8a45';
+    ctx.lineWidth = Math.max(1.2, cell * 0.14);
     ctx.beginPath();
-    ctx.moveTo(cell * 1.45, 0);
-    ctx.lineTo(cell * 0.85, -cell * 0.45);
-    ctx.lineTo(cell * 0.85, cell * 0.45);
+    ctx.moveTo(cell * 1.15, 0);
+    ctx.lineTo(-cell * 0.6, -cell * 0.78);
+    ctx.lineTo(-cell * 0.25, 0);
+    ctx.lineTo(-cell * 0.6, cell * 0.78);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -214,7 +219,9 @@ export class Minimap {
   drawRay(game, heading, cell, cx, cy, time) {
     const { ctx } = this;
     const d = DIRS[heading];
+    const GRID = game.grid;
     const body = new Set(game.snake.slice(1, -1).map((p) => p.x * 100 + p.y));
+    for (const r of game.rocks) body.add(r.x * 100 + r.y);
     let x = game.head.x;
     let y = game.head.y;
     let steps = 0;

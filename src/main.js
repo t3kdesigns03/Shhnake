@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
-import { Game } from './game.js';
+import { Game, LEVELS, levelById, RESUME_GRACE } from './game.js';
+import { Progress } from './progress.js';
 import { World, toWorld, yawFor } from './scene.js';
 import { Snake3D } from './snake3d.js';
 import { Orbs3D } from './orbs3d.js';
@@ -10,16 +11,12 @@ import {
   Fullscreen, initViewportVars, shouldShowA2HSHint, dismissA2HSHint, isStandalone,
 } from './fullscreen.js';
 
-const BEST_KEY = 'shhnake.best.v1';
-const CONTROLS_KEY = 'shhnake.controls.v1';
 const RETRY_GUARD_MS = 300;
 
-// Steering modes. 'steer' (default): arrows are relative to the street view —
-// left/right turn the snake to the screen's left/right, matching the chase
-// camera and the heading-up map. 'compass': arrows are fixed map directions
-// (up = north), with a north-up map, like classic Snake.
+// Steering is view-relative (the only mode): left/right turn the snake to the
+// screen's left/right, matching the chase camera and the heading-up map.
+// Up maps to "straight on" and down to "reverse" — both are no-ops, by design.
 const CLOCKWISE = ['up', 'right', 'down', 'left'];
-let controls = readControls();
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -31,25 +28,36 @@ root.classList.toggle('touch', touch);
 initViewportVars();
 
 // ---------- Core objects ----------
-const game = new Game();
+const progress = new Progress();
+let level = defaultLevel();
+const game = new Game({ level });
 const world = new World($('scene'));
+world.setLevel(level);
 const snake3d = new Snake3D(world.scene);
+snake3d.reset(game.dir);
 const orbs3d = new Orbs3D(world.scene);
 const minimap = new Minimap($('minimap'));
 const sfx = new Sfx();
 
-let state = 'title'; // title | playing | paused | over
-let best = readBest();
-let diedAt = 0;
+let state = 'title'; // title | playing | paused | over | clear
+let best = progress.best(level.id);
+let endedAt = 0;
 let lastHud = '';
+let snapCam = true;
+
+function defaultLevel() {
+  const unlocked = LEVELS.filter((l) => progress.isUnlocked(l.id));
+  return unlocked[unlocked.length - 1] || LEVELS[0];
+}
 
 // ---------- UI helpers ----------
-const overlays = { title: $('title'), paused: $('paused'), over: $('over') };
+const overlays = { title: $('title'), paused: $('paused'), over: $('over'), clear: $('clear') };
 function setState(next) {
   state = next;
   for (const [k, el] of Object.entries(overlays)) el.classList.toggle('show', k === next);
   root.classList.toggle('is-playing', next === 'playing');
   root.classList.toggle('is-paused', next === 'paused');
+  root.classList.toggle('is-title', next === 'title');
 }
 
 let toastTimer = 0;
@@ -62,73 +70,144 @@ function toast(msg, ms = 4200) {
 }
 
 function updateHud(force = false) {
-  const key = `${game.score}|${best}|${game.snake.length}|${game.speedLevel}`;
+  const key = `${level.id}|${game.score}|${best}|${game.snake.length}|${game.speedLevel}|${game.eaten}`;
   if (!force && key === lastHud) return;
   lastHud = key;
   $('score').textContent = game.score.toLocaleString();
   $('best').textContent = best.toLocaleString();
   $('len').textContent = game.snake.length;
   $('spd').textContent = game.speedLevel;
+  $('orbs').textContent = `${game.eaten}/${game.quota}`;
 }
 
-function readControls() {
-  try { return localStorage.getItem(CONTROLS_KEY) === 'compass' ? 'compass' : 'steer'; } catch { return 'steer'; }
-}
+const fmtTime = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
-/** Turn a pressed screen direction into a grid direction for the current mode. */
+/** Turn a pressed screen direction into a grid direction (view-relative). */
 function mapDir(dir) {
-  if (!dir || controls === 'compass') return dir;
-  const heading = game.queue.length ? game.queue[game.queue.length - 1] : game.dir;
-  return CLOCKWISE[(CLOCKWISE.indexOf(heading) + CLOCKWISE.indexOf(dir)) % 4];
+  if (!dir) return dir;
+  return CLOCKWISE[(CLOCKWISE.indexOf(game.heading) + CLOCKWISE.indexOf(dir)) % 4];
 }
 
-function applyControls() {
-  root.classList.toggle('compass', controls === 'compass');
-  $('btn-ctrl').setAttribute('aria-label', controls === 'compass' ? 'Controls: compass' : 'Controls: steer');
-  $('ctrl-label').textContent = controls === 'compass' ? 'COMPASS' : 'STEER';
-  $('keys-hint').textContent = controls === 'compass'
-    ? 'Arrows / WASD = map directions · C steer mode · P pause · R restart · M mute'
-    : '← → turn left / right · C compass mode · P pause · R restart · M mute';
+// ---------- Sectors ----------
+function applyLevel(next) {
+  level = next;
+  world.setLevel(level);
+  best = progress.best(level.id);
+  const label = level.name.toUpperCase();
+  $('sector-tag').textContent = label;
+  $('mm-sector').textContent = label;
+  root.classList.toggle('has-rocks', level.rocks.length > 0);
 }
 
-function toggleControls() {
-  controls = controls === 'steer' ? 'compass' : 'steer';
-  try { localStorage.setItem(CONTROLS_KEY, controls); } catch {}
-  applyControls();
-  toast(controls === 'compass'
-    ? 'Compass controls: arrows = map directions (north up)'
-    : 'Steer controls: ← → turn relative to the view', 2200);
+/** Fresh attempt on the current sector: snake at spawn, first orb placed. */
+function prepareRun() {
+  game.reset(level);
+  snake3d.reset(game.dir);
+  snapCam = true;
+  updateHud(true);
 }
 
-function readBest() {
-  try { return parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch { return 0; }
+function renderSectorList() {
+  const list = $('sectors');
+  list.textContent = '';
+  LEVELS.forEach((l, i) => {
+    const unlocked = progress.isUnlocked(l.id);
+    const b = document.createElement('button');
+    b.className = 'sector';
+    b.dataset.id = l.id;
+    b.setAttribute('role', 'option');
+    b.setAttribute('aria-selected', String(l.id === level.id));
+    b.classList.toggle('selected', l.id === level.id);
+    b.classList.toggle('locked', !unlocked);
+    if (!unlocked) b.setAttribute('aria-disabled', 'true');
+    const lb = progress.best(l.id);
+    const prev = LEVELS[i - 1];
+    b.innerHTML = `
+      <span class="s-main">
+        <span class="s-name">${l.name.toUpperCase()}</span>
+        <span class="s-sub">${l.subtitle}</span>
+      </span>
+      <span class="s-meta">${unlocked
+        ? `${l.grid}×${l.grid} · SPD ${l.baseSpeed}${l.rocks.length ? ' · ROCKS' : ''}`
+        : `CLEAR ${prev.name.toUpperCase()} TO UNLOCK`}</span>
+      <span class="s-best">${unlocked ? `BEST <b>${lb.toLocaleString()}</b>` : '<i class="lock"></i>'}</span>`;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sfx.unlock();
+      if (!unlocked) { toast(`Clear ${prev.name} to unlock ${l.name}`, 1800); return; }
+      if (l.id === level.id) startRun();
+      else selectSector(l);
+    });
+    list.appendChild(b);
+  });
+  $('btn-start').textContent = `START ${level.name.toUpperCase()}`;
 }
-function writeBest(v) {
-  try { localStorage.setItem(BEST_KEY, String(v)); } catch {}
+
+function selectSector(l) {
+  if (!progress.isUnlocked(l.id)) return;
+  applyLevel(l);
+  prepareRun();
+  renderSectorList();
+}
+
+function moveSelection(delta) {
+  const unlocked = LEVELS.filter((l) => progress.isUnlocked(l.id));
+  const i = unlocked.findIndex((l) => l.id === level.id);
+  const next = unlocked[Math.max(0, Math.min(unlocked.length - 1, i + delta))];
+  if (next && next.id !== level.id) { selectSector(next); sfx.turn(); }
+}
+
+function goTitle() {
+  // The board shown behind the sector select is the run that will start:
+  // same snake, same first orb.
+  prepareRun();
+  renderSectorList();
+  setState('title');
 }
 
 // ---------- Flow ----------
-function startRun(dir) {
-  game.reset();
-  snake3d.reset(game.dir);
-  if (dir) game.turn(mapDir(dir));
+/** Start playing. From the title the prepared board is used as-is (so the
+ *  orb you saw is the orb you get); otherwise a fresh attempt is set up. */
+function startRun({ fresh = state !== 'title' } = {}) {
+  if (fresh) prepareRun();
   setState('playing');
   sfx.start();
   updateHud(true);
 }
 
+function resume() {
+  if (state !== 'paused') return;
+  game.holdFor(RESUME_GRACE);
+  setState('playing');
+  $('paused-queue').textContent = '';
+}
+
 function pause() {
   if (state === 'playing') setState('paused');
-  else if (state === 'paused') setState('playing');
+  else if (state === 'paused') resume();
 }
 
 function restart() {
   sfx.unlock();
-  startRun(null);
+  if (state === 'title') startRun();
+  else if (state === 'clear' || state === 'over') { if (canRetry()) startRun({ fresh: true }); }
+  else startRun({ fresh: true });
+}
+
+function nextSector() {
+  const nxt = progress.next(level.id);
+  if (!nxt || !progress.isUnlocked(nxt.id)) { startRun({ fresh: true }); return; }
+  applyLevel(nxt);
+  startRun({ fresh: true });
 }
 
 function canRetry() {
-  return performance.now() - diedAt > RETRY_GUARD_MS;
+  return performance.now() - endedAt > RETRY_GUARD_MS;
+}
+
+function showQueued() {
+  const n = game.queue.length;
+  $('paused-queue').textContent = n ? `${n} TURN${n > 1 ? 'S' : ''} QUEUED` : '';
 }
 
 /** Any direction intent from keyboard or D-pad (dir=null for Space/Enter). */
@@ -136,14 +215,20 @@ function onDir(dir) {
   sfx.unlock();
   switch (state) {
     case 'title':
-      startRun(dir);
+      if (dir === 'up') moveSelection(-1);
+      else if (dir === 'down') moveSelection(1);
+      else startRun();
       break;
     case 'over':
-      if (canRetry()) startRun(dir);
+      if (canRetry()) startRun({ fresh: true });
+      break;
+    case 'clear':
+      if (canRetry()) nextSector();
       break;
     case 'paused':
-      setState('playing');
-      if (dir) game.turn(mapDir(dir));
+      // Buffered: applied when play resumes (after a short hold).
+      if (dir) { game.turn(mapDir(dir)); showQueued(); }
+      else resume();
       break;
     case 'playing':
       if (dir) game.turn(mapDir(dir));
@@ -164,47 +249,77 @@ game.on('death', ({ cause, score }) => {
   try { navigator.vibrate?.([120, 40, 160]); } catch {}
   snake3d.onDeath();
   world.shake = 0.6;
-  diedAt = performance.now();
-  const isNew = score > best;
-  if (isNew) {
-    best = score;
-    writeBest(best);
-  }
+  endedAt = performance.now();
+  const isNew = progress.submit(level.id, score);
+  best = progress.best(level.id);
   $('over-score').textContent = score.toLocaleString();
   $('over-best').textContent = best.toLocaleString();
+  $('over-orbs').textContent = `${game.eaten}/${game.quota}`;
   $('new-best').classList.toggle('on', isNew && score > 0);
   $('over-cause').textContent = {
     edge: 'You flew off the sector edge',
     tail: 'You bit your own tail',
+    rock: 'You hit an asteroid wall',
     full: 'Sector full — perfect run!',
   }[cause] || '';
   setState('over');
+  updateHud(true);
+});
+game.on('clear', ({ score, time }) => {
+  sfx.clear();
+  endedAt = performance.now();
+  const isNew = progress.submit(level.id, score);
+  best = progress.best(level.id);
+  const wasUnlocked = (id) => progress.isUnlocked(id);
+  const upcoming = progress.next(level.id);
+  const newlyUnlocked = upcoming && !wasUnlocked(upcoming.id);
+  progress.clear(level.id);
+  $('clear-name').textContent = `${level.name} · ${level.subtitle}`;
+  $('clear-score').textContent = score.toLocaleString();
+  $('clear-time').textContent = fmtTime(time);
+  $('clear-best').textContent = best.toLocaleString();
+  $('clear-new-best').classList.toggle('on', isNew);
+  $('clear-unlock').textContent = upcoming
+    ? (newlyUnlocked ? `${upcoming.name.toUpperCase()} UNLOCKED` : '')
+    : 'ALL SECTORS CLEAR';
+  $('btn-next').hidden = !upcoming;
+  $('clear-hint').textContent = upcoming
+    ? 'Tap / any arrow: next sector · R replay'
+    : 'Tap / any arrow: replay · Esc sectors';
+  setState('clear');
   updateHud(true);
 });
 
 // ---------- Input ----------
 bindKeyboard({
   onDir,
-  onPause: () => { sfx.unlock(); if (state === 'playing' || state === 'paused') pause(); },
+  onPause: (e) => {
+    sfx.unlock();
+    if (state === 'playing' || state === 'paused') pause();
+    else if ((state === 'over' || state === 'clear') && e?.code === 'Escape') goTitle();
+  },
   onRestart: restart,
   onMute: toggleMute,
-  onAny: (e) => { if (e.code === 'KeyC' && !e.repeat) toggleControls(); },
 });
 bindDpad($('dpad'), (dir) => onDir(dir));
 
 // 'click' (not pointerdown) so a swipe used to shrink Safari's bars doesn't
 // also start / resume a run.
-$('title').addEventListener('click', () => onDir(null));
 $('over').addEventListener('click', () => onDir(null));
-$('paused').addEventListener('click', () => { sfx.unlock(); setState('playing'); });
+$('clear').addEventListener('click', () => onDir(null));
+$('paused').addEventListener('click', () => { sfx.unlock(); resume(); });
+$('btn-start').addEventListener('click', (e) => { e.stopPropagation(); sfx.unlock(); startRun(); });
+$('btn-next').addEventListener('click', (e) => { e.stopPropagation(); sfx.unlock(); if (canRetry()) nextSector(); });
+$('btn-replay').addEventListener('click', (e) => { e.stopPropagation(); sfx.unlock(); if (canRetry()) startRun({ fresh: true }); });
+for (const id of ['btn-sectors', 'btn-sectors-over']) {
+  $(id).addEventListener('click', (e) => { e.stopPropagation(); sfx.unlock(); goTitle(); });
+}
 
 $('btn-pause').addEventListener('click', () => {
   sfx.unlock();
   if (state === 'playing' || state === 'paused') pause();
 });
 $('btn-mute').addEventListener('click', () => { sfx.unlock(); toggleMute(); });
-$('btn-ctrl').addEventListener('click', () => { sfx.unlock(); toggleControls(); });
-applyControls();
 
 function toggleMute() {
   sfx.unlock();
@@ -216,6 +331,7 @@ root.classList.toggle('is-muted', sfx.muted);
 
 // Don't let buttons keep keyboard focus (Space/Enter would re-click them).
 for (const b of document.querySelectorAll('button')) b.addEventListener('mouseup', () => b.blur());
+$('sectors').addEventListener('mouseup', (e) => e.target.closest('button')?.blur());
 
 // Auto-pause when the tab is hidden.
 document.addEventListener('visibilitychange', () => {
@@ -290,7 +406,6 @@ function updateIndicator(el, cell) {
 // ---------- Loop ----------
 let last = performance.now();
 let time = 0;
-let first = true;
 
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -303,13 +418,14 @@ function frame(now) {
   snake3d.update(game, time, dt);
   orbs3d.update(game, time, dt);
   world.follow(snake3d.headWorld, game.dir, dt, {
-    snap: first, mode: state === 'title' ? 'title' : 'play', length: game.snake.length,
+    snap: snapCam, mode: state === 'title' ? 'title' : 'play', length: game.snake.length,
   });
-  first = false;
+  snapCam = false;
   world.render();
-  // Heading-up map in steer mode (turns with the camera), north-up in compass mode.
+  // Heading-up map, always: it turns with the street-view camera (on the
+  // title screen, where the camera orbits, it follows the snake's heading).
   const mapYaw = state === 'title' ? yawFor(game.dir) : world.camYaw;
-  minimap.draw(game, time, controls === 'steer' ? mapYaw - Math.PI : 0);
+  minimap.draw(game, time, mapYaw - Math.PI);
   updateIndicator($('ind-energy'), state === 'playing' ? game.orb : null);
   updateIndicator($('ind-bonus'), state === 'playing' ? game.bonus : null);
   updateHud();
@@ -317,9 +433,15 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-setState('title');
-updateHud(true);
+applyLevel(level);
+goTitle();
 requestAnimationFrame(frame);
 
 // Dev-only hook so automated playtests can read state.
-if (import.meta.env.DEV) window.__shhnake = { game, world, fs, get state() { return state; } };
+if (import.meta.env.DEV) {
+  window.__shhnake = {
+    game, world, fs, progress, levelById,
+    get state() { return state; },
+    get level() { return level; },
+  };
+}

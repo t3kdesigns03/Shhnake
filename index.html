@@ -21,13 +21,14 @@
 
       <div id="hud">
         <div class="panel score-panel">
-          <div class="sector-tag">SECTOR 7G</div>
+          <div id="sector-tag" class="sector-tag">SECTOR 7G</div>
           <div class="label">SCORE</div>
           <div id="score" class="score">0</div>
           <div class="stats">
             <span>BEST <b id="best">0</b></span>
             <span>LEN <b id="len">3</b></span>
             <span>SPD <b id="spd">1</b></span>
+            <span class="orbs-stat">ORBS <b id="orbs">0/15</b></span>
           </div>
         </div>
 
@@ -38,31 +39,28 @@
           <button id="btn-mute" class="icon-btn" aria-label="Mute" title="Mute (M)">
             <svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="i-sound" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="i-muted" d="M16 9l6 6M22 9l-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           </button>
-          <button id="btn-ctrl" class="icon-btn pill" aria-label="Controls: steer" title="Steering mode (C)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 5.5l2.2 6.5L12 18.5 9.8 12z" fill="currentColor" stroke="none"/></svg>
-            <span id="ctrl-label">STEER</span>
-          </button>
           <button id="btn-fs" class="icon-btn" aria-label="Fullscreen" title="Fullscreen">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="i-enter" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><path class="i-exit" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
           </button>
         </div>
 
         <div id="mm-panel" class="panel minimap-panel">
-          <div class="mm-head"><span>SECTOR 7G</span><small>MINIMAP</small></div>
+          <div class="mm-head"><span id="mm-sector">SECTOR 7G</span><small>MINIMAP</small></div>
           <canvas id="minimap"></canvas>
           <div class="mm-legend">
             <span><i class="dot energy"></i>ENERGY</span>
             <span><i class="dot bonus"></i>BONUS</span>
             <span><i class="dot you"></i>YOU</span>
+            <span class="rock-legend"><i class="sq rock"></i>ROCK</span>
           </div>
         </div>
       </div>
 
       <div id="dpad" aria-label="Direction pad">
-        <button data-dir="up" class="d up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="M12 6l7 10H5z"/></svg></button>
-        <button data-dir="left" class="d left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="M6 12l10-7v14z"/></svg></button>
-        <button data-dir="right" class="d right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="M18 12L8 19V5z"/></svg></button>
-        <button data-dir="down" class="d down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="M12 18L5 8h14z"/></svg></button>
+        <button data-dir="up" class="d up" aria-label="Straight on"><svg viewBox="0 0 24 24"><path d="M12 6l7 10H5z"/></svg></button>
+        <button data-dir="left" class="d left" aria-label="Turn left"><svg viewBox="0 0 24 24"><path d="M6 12l10-7v14z"/></svg></button>
+        <button data-dir="right" class="d right" aria-label="Turn right"><svg viewBox="0 0 24 24"><path d="M18 12L8 19V5z"/></svg></button>
+        <button data-dir="down" class="d down" aria-label="Down (no effect while steering)"><svg viewBox="0 0 24 24"><path d="M12 18L5 8h14z"/></svg></button>
         <div class="d-core"></div>
       </div>
 
@@ -72,9 +70,11 @@
       <div id="title" class="overlay show">
         <div class="card">
           <h1 class="logo">Shhnake</h1>
-          <p class="tagline">Eat the light. Grow long. Don't bite your own tail.</p>
-          <p class="cta blink">Press any arrow key / tap to start</p>
-          <p id="keys-hint" class="keys">&larr; &rarr; turn left / right &middot; C compass mode &middot; P pause &middot; R restart &middot; M mute</p>
+          <p class="tagline">Eat 15 orbs to clear a sector. Don't bite your own tail.</p>
+          <div id="sectors" class="sectors" role="listbox" aria-label="Choose a sector"></div>
+          <button id="btn-start" class="cta-btn">START SECTOR 7G</button>
+          <p class="keys">&uarr; &darr; choose sector &middot; Enter / &larr; &rarr; start</p>
+          <p id="keys-hint" class="keys">In play: &larr; &rarr; turn &middot; &uarr; &darr; straight on &middot; P pause &middot; R restart &middot; M mute</p>
         </div>
       </div>
 
@@ -82,6 +82,8 @@
         <div class="card">
           <h2>PAUSED</h2>
           <p class="cta">Tap or press P to resume</p>
+          <p id="paused-queue" class="queued"></p>
+          <p class="keys">Turns you press now are applied when you resume</p>
         </div>
       </div>
 
@@ -91,10 +93,32 @@
           <p id="over-cause" class="cause"></p>
           <div class="final">
             <div><span class="label">SCORE</span><b id="over-score">0</b></div>
+            <div><span class="label">ORBS</span><b id="over-orbs">0/15</b></div>
             <div><span class="label">BEST</span><b id="over-best">0</b></div>
           </div>
           <p id="new-best" class="new-best">NEW BEST!</p>
           <p class="cta blink">Tap / press any arrow to retry</p>
+          <div class="actions"><button id="btn-sectors-over" class="ghost-btn">SECTORS</button></div>
+        </div>
+      </div>
+
+      <div id="clear" class="overlay">
+        <div class="card">
+          <h2 class="win">SECTOR CLEAR</h2>
+          <p id="clear-name" class="cause"></p>
+          <div class="final">
+            <div><span class="label">SCORE</span><b id="clear-score">0</b></div>
+            <div><span class="label">TIME</span><b id="clear-time">0:00.0</b></div>
+            <div><span class="label">BEST</span><b id="clear-best">0</b></div>
+          </div>
+          <p id="clear-new-best" class="new-best">NEW BEST!</p>
+          <p id="clear-unlock" class="unlock"></p>
+          <div class="actions">
+            <button id="btn-next" class="cta-btn">NEXT SECTOR &#9656;</button>
+            <button id="btn-replay" class="ghost-btn">REPLAY</button>
+            <button id="btn-sectors" class="ghost-btn">SECTORS</button>
+          </div>
+          <p id="clear-hint" class="keys">Tap / any arrow: next sector &middot; R replay</p>
         </div>
       </div>
 

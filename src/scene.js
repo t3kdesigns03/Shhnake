@@ -6,7 +6,7 @@
 // down the street. It orbits around the head, so the head always stays in
 // frame, and swings smoothly to a new heading on turns.
 //
-// Grid (x, y) maps to world (x - 9.5, 0, y - 9.5); grid "up" (north) is -Z.
+// Grid (x, y) maps to world (x - HALF + 0.5, 0, y - HALF + 0.5); grid "up" (north) is -Z.
 
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -15,7 +15,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GRID } from './game.js';
 
-export const HALF = GRID / 2;
+// Half the current sector's size. A live binding: World.setLevel() changes
+// it, and toWorld() (used by the snake and orbs) always reads the current one.
+export let HALF = GRID / 2;
 export const toWorld = (x, y, out = new THREE.Vector3()) => out.set(x - HALF + 0.5, 0, y - HALF + 0.5);
 
 /** World yaw for a grid heading. Local +Z is forward; yaw rotates +Z. */
@@ -62,10 +64,35 @@ export class World {
     this.animated = [];
     this.buildLights();
     this.buildSky();
-    this.buildStreets();
-    this.buildEdge();
     this.buildUnderworld();
     this.buildDecor();
+    this.setLevel({ grid: GRID, rocks: [] });
+  }
+
+  /**
+   * Build the playfield for a sector: streets, edge curtain + pylons, and any
+   * rock walls. Rebuilt only when the sector's grid or rocks change.
+   */
+  setLevel(level) {
+    const key = `${level.grid}|${level.rocks.map((r) => `${r.x},${r.y}`).join(';')}`;
+    if (key === this.levelKey) return;
+    this.levelKey = key;
+    if (this.board) {
+      this.scene.remove(this.board);
+      const shared = new Set([this.streetMat, this.curtainMat]);
+      this.board.traverse((o) => {
+        o.geometry?.dispose();
+        if (o.material && !shared.has(o.material)) o.material.dispose?.();
+      });
+    }
+    HALF = level.grid / 2;
+    this.grid = level.grid;
+    this.board = new THREE.Group();
+    this.boardAnimated = [];
+    this.scene.add(this.board);
+    this.buildStreets();
+    this.buildEdge();
+    this.buildRocks(level.rocks);
   }
 
   buildLights() {
@@ -151,7 +178,12 @@ export class World {
     // lane lines on every cell border, brighter magenta avenues every 5
     // cells, studs at cell centres, and a hot glow toward the edges.
     const pad = 0.6;
-    const size = GRID + pad * 2;
+    const size = this.grid + pad * 2;
+    if (this.streetMat) {
+      this.streetMat.uniforms.uHalf.value = HALF;
+      this.buildDeck(size);
+      return;
+    }
     this.streetMat = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 }, uHalf: { value: HALF } },
       extensions: { derivatives: true },
@@ -210,9 +242,13 @@ export class World {
           #include <colorspace_fragment>
         }`,
     });
+    this.buildDeck(size);
+  }
+
+  buildDeck(size) {
     const deck = new THREE.Mesh(new THREE.PlaneGeometry(size, size), this.streetMat);
     deck.rotation.x = -Math.PI / 2;
-    this.scene.add(deck);
+    this.board.add(deck);
 
     // Thin slab underneath so the sector reads as a floating platform.
     const slab = new THREE.Mesh(
@@ -220,21 +256,21 @@ export class World {
       new THREE.MeshStandardMaterial({ color: '#130f38', roughness: 0.7, metalness: 0.3, flatShading: true }),
     );
     slab.position.y = -0.26;
-    this.scene.add(slab);
+    this.board.add(slab);
     const hull = new THREE.Mesh(
       new THREE.CylinderGeometry(size * 0.707, size * 0.2, 5, 4, 2),
       new THREE.MeshStandardMaterial({ color: '#1b1450', roughness: 0.9, flatShading: true }),
     );
     hull.rotation.y = Math.PI / 4;
     hull.position.y = -3.0;
-    jitter(hull.geometry, 0.35, (v) => v.y > 2.4 || v.y < -2.4);
-    this.scene.add(hull);
+    jitter(hull.geometry, 0.35, (v) => v.y > 2.4 || v.y < -2.4, mulberry(3));
+    this.board.add(hull);
   }
 
   buildEdge() {
     // Where the streets end: a bright rail and a translucent energy curtain
     // with scanlines, so "the edge" is obvious from street level.
-    this.curtainMat = new THREE.ShaderMaterial({
+    this.curtainMat ||= new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -264,20 +300,19 @@ export class World {
     const h = 2.0;
     const e = HALF + 0.05;
     const railMat = new THREE.MeshBasicMaterial({ color: '#ff7ae0', toneMapped: false });
-    this.railMat = railMat;
     for (const [rotY, x, z] of [[0, 0, -e], [0, 0, e], [Math.PI / 2, -e, 0], [Math.PI / 2, e, 0]]) {
-      const curtain = new THREE.Mesh(new THREE.PlaneGeometry(GRID + 0.1, h), this.curtainMat);
+      const curtain = new THREE.Mesh(new THREE.PlaneGeometry(this.grid + 0.1, h), this.curtainMat);
       curtain.position.set(x, h / 2, z);
       curtain.rotation.y = rotY;
-      this.scene.add(curtain);
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(GRID + 0.3, 0.12, 0.12), railMat);
+      this.board.add(curtain);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(this.grid + 0.3, 0.12, 0.12), railMat);
       rail.position.set(x, 0.06, z);
       rail.rotation.y = rotY;
-      this.scene.add(rail);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(GRID + 0.3, 0.04, 0.04), railMat);
+      this.board.add(rail);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(this.grid + 0.3, 0.04, 0.04), railMat);
       top.position.set(x, h, z);
       top.rotation.y = rotY;
-      this.scene.add(top);
+      this.board.add(top);
     }
     // Corner pylons
     const pylonGeo = new THREE.CylinderGeometry(0.12, 0.18, h + 0.6, 6);
@@ -286,12 +321,61 @@ export class World {
     for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const p = new THREE.Mesh(pylonGeo, pylonMat);
       p.position.set(x * e, (h + 0.6) / 2, z * e);
-      this.scene.add(p);
+      this.board.add(p);
       const cap = new THREE.Mesh(capGeo, pylonMat);
       cap.position.set(x * e, h + 1.0, z * e);
-      this.scene.add(cap);
-      this.animated.push((t) => { cap.rotation.y = t * 1.5; cap.position.y = h + 1.0 + Math.sin(t * 2 + x + z) * 0.1; });
+      this.board.add(cap);
+      this.boardAnimated.push((t) => { cap.rotation.y = t * 1.5; cap.position.y = h + 1.0 + Math.sin(t * 2 + x + z) * 0.1; });
     }
+  }
+
+  /**
+   * Sector rock walls (12B). These are solid obstacles, so they must look
+   * nothing like the skybox asteroids: grounded slabs that fill their cell,
+   * dark basalt with a hot hazard-orange outline, a glowing warning plate on
+   * the deck and a blinking beacon on top.
+   */
+  buildRocks(rocks) {
+    if (!rocks.length) return;
+    const rng = mulberry(12);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: '#2a1d1a', roughness: 0.85, metalness: 0.15, flatShading: true,
+      emissive: '#3a1405', emissiveIntensity: 0.6,
+    });
+    const edgeMat = new THREE.LineBasicMaterial({ color: '#ff8a2a', toneMapped: false });
+    const plateMat = new THREE.MeshBasicMaterial({
+      color: '#ff7a1a', transparent: true, opacity: 0.55, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false,
+    });
+    const beaconMat = new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false });
+    const plateGeo = new THREE.RingGeometry(0.52, 0.68, 4, 1, Math.PI / 4);
+    plateGeo.rotateX(-Math.PI / 2);
+    const beaconGeo = new THREE.OctahedronGeometry(0.12, 0);
+    const v = new THREE.Vector3();
+    for (const { x, y } of rocks) {
+      toWorld(x, y, v);
+      const hgt = 1.35 + rng() * 0.35;
+      const geo = new THREE.BoxGeometry(0.9, hgt, 0.9, 2, 2, 2);
+      jitter(geo, 0.1, (p) => p.y < -hgt / 2 + 0.01, rng);
+      geo.translate(0, hgt / 2, 0);
+      const body = new THREE.Mesh(geo, bodyMat);
+      body.position.copy(v);
+      body.rotation.y = (rng() - 0.5) * 0.3;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), edgeMat);
+      body.add(edges);
+      const plate = new THREE.Mesh(plateGeo, plateMat);
+      plate.position.set(v.x, 0.02, v.z);
+      const beacon = new THREE.Mesh(beaconGeo, beaconMat);
+      beacon.position.set(v.x, hgt + 0.25, v.z);
+      const phase = rng() * 6;
+      this.boardAnimated.push((t) => {
+        const on = Math.sin(t * 4 + phase) > 0;
+        beacon.visible = on;
+        beacon.rotation.y = t * 2;
+      });
+      this.board.add(body, plate, beacon);
+    }
+    this.boardAnimated.push((t) => { plateMat.opacity = 0.4 + 0.25 * Math.sin(t * 3); });
   }
 
   buildUnderworld() {
@@ -334,17 +418,22 @@ export class World {
 
   buildDecor() {
     const rng = mulberry(7);
-    // Floating asteroids around (never over) the streets.
+    // Skybox asteroids: far out to the sides and high above the horizon, so
+    // from the street-view camera they always sit in the sky and never over
+    // the grid. They're decoration, not hazards (12B's rock walls look nothing
+    // like them: those are grounded, boxy and outlined in hazard orange).
     const rockMats = ['#3b2f7a', '#2a3d80', '#4a2a78'].map((c) =>
-      new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, flatShading: true }));
+      new THREE.MeshStandardMaterial({
+        color: c, roughness: 0.95, flatShading: true, fog: false, emissive: '#120a30', emissiveIntensity: 0.6,
+      }));
     for (let i = 0; i < 34; i++) {
-      const r = 0.4 + rng() * 2.0;
+      const r = 1.5 + rng() * 5.0;
       const geo = new THREE.IcosahedronGeometry(r, 0);
       jitter(geo, r * 0.3, null, rng);
       const m = new THREE.Mesh(geo, rockMats[i % 3]);
       const ang = rng() * Math.PI * 2;
-      const dist = HALF + 9 + r + rng() * 45;
-      m.position.set(Math.cos(ang) * dist, -2 + rng() * 10, Math.sin(ang) * dist);
+      const dist = 80 + r + rng() * 90;
+      m.position.set(Math.cos(ang) * dist, 22 + rng() * 45, Math.sin(ang) * dist);
       m.rotation.set(rng() * 3, rng() * 3, rng() * 3);
       const spin = (rng() - 0.5) * 0.4;
       const bob = rng() * 6;
@@ -465,6 +554,8 @@ export class World {
     this.underMat.uniforms.uTime.value = time;
     this.sunMat.uniforms.uTime.value = time;
     for (const fn of this.animated) fn(time);
+    for (const fn of this.boardAnimated) fn(time);
+    for (const fn of this.boardAnimated) fn(time);
   }
 
   render() {
