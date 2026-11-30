@@ -4,12 +4,16 @@
 //   (with webkit prefixes, and webkitfullscreenchange).
 // - iPhone Safari: there is NO Element Fullscreen API for web pages (only
 //   <video>; WebKit bug 328773). We fall back to pseudo-fullscreen: make the
-//   document taller than the viewport, scroll it so Safari collapses its
-//   toolbars, and size the game from visualViewport via CSS variables.
+//   document taller than the viewport and let the player's swipe scroll it.
+//   Safari only collapses its toolbars on a real finger scroll (a scripted
+//   scrollTo doesn't do it), so the game layer allows vertical panning in this
+//   mode. The game is sized from visualViewport via CSS variables, so it
+//   grows into the space the bars give up — in portrait and landscape.
 // - Add to Home Screen is the only true fullscreen on iPhone, so we show a
 //   dismissible hint there.
 
 const A2HS_KEY = 'shhnake.a2hs.dismissed.v1';
+const IOS_HELP_KEY = 'shhnake.iosfs.seen.v1';
 
 const doc = document;
 const root = doc.documentElement;
@@ -51,9 +55,10 @@ export function initViewportVars() {
 }
 
 export class Fullscreen {
-  constructor({ onChange, onToast } = {}) {
+  constructor({ onChange, onToast, onIOSHelp } = {}) {
     this.onChange = onChange || (() => {});
     this.onToast = onToast || (() => {});
+    this.onIOSHelp = onIOSHelp || (() => {});
     this.pseudo = false;
     const fire = () => this.onChange(this.active);
     doc.addEventListener('fullscreenchange', fire);
@@ -113,7 +118,13 @@ export class Fullscreen {
       setTimeout(nudge, 300);
     });
     if (isIOSPhone()) {
-      this.onToast('Swipe up once to tuck Safari away. For true fullscreen: Share → Add to Home Screen.');
+      let seen = false;
+      try { seen = localStorage.getItem(IOS_HELP_KEY) === '1'; } catch {}
+      if (seen) this.onToast("Swipe up on the game to shrink Safari's bars.");
+      else {
+        try { localStorage.setItem(IOS_HELP_KEY, '1'); } catch {}
+        this.onIOSHelp();
+      }
     }
     this.onChange(true);
   }

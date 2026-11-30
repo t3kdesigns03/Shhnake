@@ -192,9 +192,11 @@ bindKeyboard({
 });
 bindDpad($('dpad'), (dir) => onDir(dir));
 
-$('title').addEventListener('pointerdown', (e) => { e.preventDefault(); onDir(null); });
-$('over').addEventListener('pointerdown', (e) => { e.preventDefault(); onDir(null); });
-$('paused').addEventListener('pointerdown', (e) => { e.preventDefault(); sfx.unlock(); setState('playing'); });
+// 'click' (not pointerdown) so a swipe used to shrink Safari's bars doesn't
+// also start / resume a run.
+$('title').addEventListener('click', () => onDir(null));
+$('over').addEventListener('click', () => onDir(null));
+$('paused').addEventListener('click', () => { sfx.unlock(); setState('playing'); });
 
 $('btn-pause').addEventListener('click', () => {
   sfx.unlock();
@@ -223,8 +225,13 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Fullscreen + A2HS ----------
 const fs = new Fullscreen({
   onChange: (on) => { root.classList.toggle('is-fs', on); setTimeout(resize, 120); },
-  onToast: (m) => toast(m, 5000),
+  onToast: (m) => toast(m, 3500),
+  onIOSHelp: () => {
+    if (state === 'playing') setState('paused');
+    $('ios-fs').hidden = false;
+  },
 });
+$('ios-fs-ok').addEventListener('click', () => { $('ios-fs').hidden = true; });
 root.classList.toggle('no-fs', !fs.supported);
 $('btn-fs').addEventListener('click', () => { sfx.unlock(); fs.toggle(); });
 
@@ -295,7 +302,9 @@ function frame(now) {
   world.tick(time);
   snake3d.update(game, time, dt);
   orbs3d.update(game, time, dt);
-  world.follow(snake3d.headWorld, game.dir, dt, { snap: first, mode: state === 'title' ? 'title' : 'play' });
+  world.follow(snake3d.headWorld, game.dir, dt, {
+    snap: first, mode: state === 'title' ? 'title' : 'play', length: game.snake.length,
+  });
   first = false;
   world.render();
   // Heading-up map in steer mode (turns with the camera), north-up in compass mode.
@@ -313,4 +322,4 @@ updateHud(true);
 requestAnimationFrame(frame);
 
 // Dev-only hook so automated playtests can read state.
-if (import.meta.env.DEV) window.__shhnake = { game, world, get state() { return state; } };
+if (import.meta.env.DEV) window.__shhnake = { game, world, fs, get state() { return state; } };
