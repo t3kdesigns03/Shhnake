@@ -446,4 +446,10 @@ if (import.meta.env.DEV) {
     get state() { return state; },
     get level() { return level; },
   };
+  // `/?og` renders the link-preview card (public/og-image.jpg).
+  const og = () => import('./dev/og.js').then((m) => m.renderOgCard({ game, world, snake3d, orbs3d, levelById }));
+  window.__shhnake.og = og;
+  if (new URLSearchParams(location.search).has('og')) {
+    og().then(async (card) => { (await import('./dev/og.js')).showOgCard(card); });
+  }
 }

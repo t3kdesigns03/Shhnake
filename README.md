@@ -61,7 +61,16 @@ Stack: Vite + Three.js, plain JavaScript. No backend. `dist/` is a static site t
 | `src/audio.js` | Synthesized Web Audio sounds. |
 | `src/fullscreen.js` | Fullscreen API + iPhone pseudo-fullscreen + Add to Home Screen hint. |
 | `src/input.js` | Keyboard and D-pad. |
+| `src/dev/og.js` | Dev-only: renders the link-preview card (`/?og`). |
+| `public/og-image.jpg` | The link-preview image. |
 | `Shhnake_image_pack/` | Art direction references only. These images are not shipped in the game. |
+
+## Link preview
+
+`index.html` has Open Graph and Twitter card tags pointing at `https://shhnake.clidk.com/og-image.jpg`
+(1200×630). The image is a real render of the game. To regenerate it after art changes: `npm run dev`, open
+`http://localhost:5173/?og`, and click **Save to public/og-image.jpg** (the save endpoint exists on the dev
+server only). If the site moves to another domain, update the absolute URLs in `index.html`.
 
 ## Fullscreen notes
 
