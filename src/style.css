@@ -450,3 +450,59 @@ button {
 @media (max-width: 420px) {
   .icon-btn.pill { padding: 0 8px 0 7px; font-size: 10px; letter-spacing: 0.08em; }
 }
+
+/* Pseudo-fullscreen: let a real swipe on the game scroll the page — that is
+   what makes iPhone Safari shrink its toolbars. Controls stay swipe-proof. */
+html.pseudo-fs #app,
+html.pseudo-fs #scene,
+html.pseudo-fs .overlay { touch-action: pan-y; }
+html.pseudo-fs #dpad,
+html.pseudo-fs #dpad .d,
+html.pseudo-fs .buttons { touch-action: none; }
+
+/* iPhone fullscreen help sheet */
+.sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--sat) + 12px) calc(var(--sar) + 12px) calc(var(--sab) + 12px) calc(var(--sal) + 12px);
+  background: rgba(4, 2, 16, 0.7);
+}
+.sheet[hidden] { display: none; }
+.sheet-card {
+  width: min(100%, 430px);
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px 18px 14px;
+  background: rgba(16, 10, 50, 0.96);
+  border: 1px solid var(--pink);
+  border-radius: 14px;
+  box-shadow: 0 0 24px rgba(255, 106, 213, 0.35);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.sheet-card h3 { margin: 0 0 6px; font-size: 14px; letter-spacing: 0.16em; color: var(--pink); }
+.sheet-card p { margin: 0 0 8px; color: var(--text); }
+.sheet-card ol { margin: 0 0 12px; padding-left: 20px; }
+.sheet-card li { margin-bottom: 6px; }
+.sheet-card b { color: var(--cyan); }
+.sheet-card svg { width: 15px; height: 15px; vertical-align: -2px; color: var(--cyan); }
+#ios-fs-ok {
+  display: block;
+  width: 100%;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid var(--cyan);
+  background: rgba(40, 30, 110, 0.9);
+  color: var(--cyan);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .sheet-card { font-size: 13px; padding: 12px 14px 10px; }
+  .sheet-card ol { margin-bottom: 8px; }
+}
+html.pseudo-fs { scrollbar-width: none; }
+html.pseudo-fs::-webkit-scrollbar { display: none; }

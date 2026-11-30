@@ -23,12 +23,15 @@ export const yawFor = (dir) => ({ right: Math.PI / 2, left: -Math.PI / 2, down: 
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-// Street-view framing (world units; one grid cell = 1).
+// Street-view framing (world units; one grid cell = 1). Raised and pulled
+// back with a wide FOV so the body curling behind/beside the head is in view.
+// `grow` is how much further back/up the camera goes as the snake gets long.
 export const CAM = {
-  landscape: { back: 3.0, height: 2.4, ahead: 6, lookY: 0.35, fov: 60 },
-  portrait: { back: 6.0, height: 3.8, ahead: 6, lookY: 0.3, fov: 76 },
+  landscape: { back: 5.2, height: 4.4, ahead: 5, lookY: 0, fov: 72, grow: { back: 2.6, height: 2.6 } },
+  portrait: { back: 7.4, height: 5.6, ahead: 5, lookY: 0, fov: 82, grow: { back: 2.8, height: 3.0 } },
   title: { back: 5.2, height: 2.4, ahead: 0, lookY: 0.55 },
 };
+const GROW_LENGTH = 40; // length at which the extra pull-back is fully applied
 
 export class World {
   constructor(canvas) {
@@ -427,7 +430,7 @@ export class World {
    * Street-view follow. `head` is the snake head's world position, `heading`
    * the grid direction it's travelling. Mode 'title' slowly orbits the head.
    */
-  follow(head, heading, dt, { snap = false, mode = 'play' } = {}) {
+  follow(head, heading, dt, { snap = false, mode = 'play', length = 3 } = {}) {
     const cfg = mode === 'title' ? CAM.title : this.portrait ? CAM.portrait : CAM.landscape;
     this.cam = CAM;
     const targetYaw = mode === 'title' ? this.time * 0.35 : yawFor(heading);
@@ -436,7 +439,10 @@ export class World {
 
     const fx = Math.sin(this.camYaw);
     const fz = Math.cos(this.camYaw);
-    const wantPos = new THREE.Vector3(head.x - fx * cfg.back, cfg.height, head.z - fz * cfg.back);
+    const g = cfg.grow ? Math.min(1, Math.max(0, (length - 3) / (GROW_LENGTH - 3))) : 0;
+    const back = cfg.back + (cfg.grow ? cfg.grow.back * g : 0);
+    const height = cfg.height + (cfg.grow ? cfg.grow.height * g : 0);
+    const wantPos = new THREE.Vector3(head.x - fx * back, height, head.z - fz * back);
     const wantLook = new THREE.Vector3(head.x + fx * cfg.ahead, cfg.lookY, head.z + fz * cfg.ahead);
     const k = snap ? 1 : 1 - Math.exp(-dt * 12);
     this.camPos.lerp(wantPos, k);
